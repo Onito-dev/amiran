@@ -1,0 +1,99 @@
+export type UserRole = 'customer' | 'operator' | 'admin';
+
+export interface User {
+  id: string;
+  phoneNumber: string;
+  email?: string;
+  firstName: string;
+  lastName: string;
+  role: UserRole;
+  dateJoined: string;
+}
+
+export interface DynamicFormField {
+  name: string;
+  label: string;
+  type: 'text' | 'number' | 'textarea' | 'select';
+  required: boolean;
+  options?: string[];
+}
+
+export interface Service {
+  id: string;
+  title: string;
+  description: string;
+  price: number;
+  estCompletionDays: number;
+  category: string;
+  requiredDocuments: string[];
+  formSchema: DynamicFormField[];
+  isActive: boolean;
+  icon: string;
+}
+
+export interface UploadedFile {
+  id: string;
+  name: string;
+  url: string;
+  fileType: string;
+  size: string;
+  status: 'approved' | 'rejected' | 'pending';
+  feedback?: string;
+  uploadedBy: string;
+}
+
+export interface TimelineEvent {
+  id: string;
+  status: string;
+  title: string;
+  description: string;
+  timestamp: string;
+}
+
+export interface Message {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderRole: UserRole;
+  content: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+  created_at: string;
+}
+
+export interface Invoice {
+  id: string;
+  invoiceNumber: string;
+  amount: number;
+  status: 'paid' | 'unpaid';
+  created_at: string;
+  paid_at?: string;
+}
+
+export interface ServiceRequest {
+  id: string;
+  trackingCode: string;
+  serviceId: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  operatorId?: string;
+  status: 'pending' | 'waiting_for_documents' | 'under_review' | 'in_progress' | 'completed' | 'rejected' | 'cancelled';
+  currentStep: number;
+  formData: Record<string, string>;
+  documents: UploadedFile[];
+  timeline: TimelineEvent[];
+  messages: Message[];
+  invoice?: Invoice;
+  paymentTrackingCode?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Notification {
+  id: string;
+  title: string;
+  description: string;
+  timestamp: string;
+  read: boolean;
+}
