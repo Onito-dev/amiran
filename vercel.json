@@ -5,14 +5,16 @@
       "src": "server.ts",
       "use": "@vercel/node",
       "config": {
-        "includeFiles": ["src/**/*", "drizzle/**/*"]
+        "includeFiles": ["src/**/*", "drizzle/**/*"],
+        "installCommand": "npm install --omit=dev"
       }
     },
     {
       "src": "package.json",
       "use": "@vercel/static-build",
       "config": {
-        "distDir": "dist"
+        "distDir": "dist",
+        "installCommand": "npm install --include=dev"
       }
     }
   ],
