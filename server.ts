@@ -4,8 +4,8 @@ import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import { Service, ServiceRequest, User, Message, UploadedFile, TimelineEvent, Invoice } from "./src/types.js";
-import { db } from "./src/db/index.ts";
-import { users, services, serviceRequests, notifications } from "./src/db/schema.ts";
+import { db } from "./src/db/index.js";
+import { users, services, serviceRequests, notifications } from "./src/db/schema.js";
 import { eq } from "drizzle-orm";
 
 // Initialize Gemini API Client lazily
