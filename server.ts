@@ -6,7 +6,7 @@ import { GoogleGenAI } from "@google/genai";
 import { Service, ServiceRequest, User, Message, UploadedFile, TimelineEvent, Invoice } from "./src/types";
 import { db } from "./src/db/index";
 import { users, services, serviceRequests, notifications } from "./src/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 // Initialize Gemini API Client lazily
 let ai: GoogleGenAI | null = null;
@@ -98,6 +98,75 @@ function loadSeedData() {
   return null;
 }
 
+// Database Table Auto-Creation Logic
+async function ensureTablesExist() {
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        uid TEXT NOT NULL UNIQUE,
+        phone_number TEXT NOT NULL,
+        email TEXT,
+        first_name TEXT NOT NULL,
+        last_name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        date_joined TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS services (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        price INTEGER NOT NULL,
+        est_completion_days INTEGER NOT NULL,
+        category TEXT NOT NULL,
+        required_documents JSONB NOT NULL,
+        form_schema JSONB NOT NULL,
+        is_active BOOLEAN DEFAULT TRUE NOT NULL,
+        icon TEXT NOT NULL
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS service_requests (
+        id TEXT PRIMARY KEY,
+        tracking_code TEXT NOT NULL UNIQUE,
+        service_id TEXT NOT NULL,
+        customer_id TEXT NOT NULL,
+        customer_name TEXT NOT NULL,
+        customer_phone TEXT NOT NULL,
+        operator_id TEXT,
+        status TEXT NOT NULL,
+        current_step INTEGER NOT NULL,
+        form_data JSONB NOT NULL,
+        documents JSONB NOT NULL,
+        timeline JSONB NOT NULL,
+        messages JSONB NOT NULL,
+        invoice JSONB,
+        payment_tracking_code TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS notifications (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        timestamp TEXT NOT NULL,
+        read BOOLEAN DEFAULT FALSE NOT NULL
+      );
+    `);
+  } catch (err) {
+    console.error("Error creating missing database tables:", err);
+  }
+}
+
 // Database Seeding Logic
 async function seedDatabase() {
   try {
@@ -106,8 +175,6 @@ async function seedDatabase() {
       console.log("No seed data found in src/db.json");
       return;
     }
-
-    console.log("Checking and seeding PostgreSQL database...");
 
     // 1. Seed Users
     if (seedData.users) {
@@ -182,8 +249,27 @@ async function seedDatabase() {
   }
 }
 
-// Initialize seed
-seedDatabase();
+let dbInitPromise: Promise<void> | null = null;
+
+async function initDatabaseIfNeeded() {
+  if (!dbInitPromise) {
+    dbInitPromise = (async () => {
+      await ensureTablesExist();
+      await seedDatabase();
+    })();
+  }
+  return dbInitPromise;
+}
+
+// Ensure DB initialization before handling any API requests
+app.use("/api", async (req, res, next) => {
+  try {
+    await initDatabaseIfNeeded();
+  } catch (err) {
+    console.error("API DB Init Middleware error:", err);
+  }
+  next();
+});
 
 // ----------------------------------------------------
 // API ROUTES (PostgreSQL Database Powered)
