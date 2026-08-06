@@ -759,3 +759,7 @@ async function startServer() {
 }
 
 startServer();
+// ============================================================
+// EXPORT FOR VERCEL SERVERLESS DEPLOYMENT
+// ============================================================
+export default app;
