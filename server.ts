@@ -277,20 +277,54 @@ app.get("/api/v1/files/:id", authenticate, async (req, res) => {
   }
 });
 
-// DB File Path
-const DB_PATH = path.join(process.cwd(), "src", "db.json");
+// Seed data is imported at build time (not read from disk) so it survives
+// Vercel's serverless bundling, where process.cwd() file reads do not.
+import seedDataJson from "./src/db.json";
 
-// Helper to load static seed data from src/db.json
-function loadSeedData() {
-  try {
-    if (fs.existsSync(DB_PATH)) {
-      const raw = fs.readFileSync(DB_PATH, "utf8");
-      return JSON.parse(raw);
-    }
-  } catch (err) {
-    console.error("Error reading seed file:", err);
-  }
-  return null;
+interface SeedUser {
+  id: string;
+  phoneNumber: string;
+  email?: string;
+  firstName: string;
+  lastName: string;
+  role: "customer" | "operator" | "admin";
+  dateJoined?: string;
+}
+interface SeedService {
+  id: string;
+  title: string;
+  description: string;
+  price: number;
+  estCompletionDays: number;
+  category: string;
+  requiredDocuments: string[];
+  formSchema: unknown[];
+  isActive?: boolean;
+  icon: string;
+}
+interface SeedRequest {
+  id: string;
+  trackingCode: string;
+  serviceId: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  operatorId?: string;
+  status: string;
+  currentStep: number;
+  formData: unknown;
+  documents: unknown;
+  timeline: unknown;
+  messages: unknown;
+  invoice?: unknown;
+  paymentTrackingCode?: string;
+  created_at: string;
+  updated_at: string;
+}
+interface SeedData {
+  users?: SeedUser[];
+  services?: SeedService[];
+  requests?: SeedRequest[];
 }
 
 // Database Table Auto-Creation Logic
@@ -424,8 +458,8 @@ async function ensureTablesExist() {
 // Database Seeding Logic
 async function seedDatabase() {
   try {
-    const seedData = loadSeedData();
-    if (!seedData) {
+    const seedData = seedDataJson as SeedData;
+    if (!seedData || (!seedData.users && !seedData.services)) {
       console.log("No seed data found in src/db.json");
       return;
     }
@@ -471,7 +505,7 @@ async function seedDatabase() {
 
     // 3. Seed Requests
     if (seedData.requests) {
-      for (const r of seedData.requests) {
+      for (const r of seedData.requests as SeedRequest[]) {
         const existing = await db.select().from(serviceRequests).where(eq(serviceRequests.id, r.id));
         if (existing.length === 0) {
           await db.insert(serviceRequests).values({

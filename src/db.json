@@ -1,0 +1,238 @@
+{
+  "users": [
+    {
+      "id": "usr_admin_1",
+      "phoneNumber": "09121111111",
+      "email": "admin@amiran.ir",
+      "firstName": "مدیر",
+      "lastName": "سیستم",
+      "role": "admin",
+      "dateJoined": "۱۴۰۲/۰۱/۰۱"
+    },
+    {
+      "id": "usr_operator_1",
+      "phoneNumber": "09122222222",
+      "email": "operator@amiran.ir",
+      "firstName": "کارشناس",
+      "lastName": "پشتیبانی",
+      "role": "operator",
+      "dateJoined": "۱۴۰۲/۰۲/۱۵"
+    }
+  ],
+  "services": [
+    {
+      "id": "srv_company_reg",
+      "title": "ثبت شرکت با مسئولیت محدود",
+      "description": "انجام کلیه مراحل حقوقی، استعلام نام و ثبت رسمی شرکت در اداره ثبت شرکت‌ها",
+      "price": 4500000,
+      "estCompletionDays": 7,
+      "category": "ثبتی و حقوقی",
+      "requiredDocuments": [
+        "کارت ملی تمامی اعضا",
+        "شناسنامه تمامی اعضا",
+        "تاییدیه آدرس پستی"
+      ],
+      "formSchema": [
+        {
+          "name": "company_name",
+          "label": "نام‌های پیشنهادی شرکت",
+          "type": "textarea",
+          "required": true,
+          "placeholder": "حداقل ۳ نام ۵ کلمه‌ای به ترتیب اولویت"
+        },
+        {
+          "name": "capital",
+          "label": "سرمایه اولیه (ریال)",
+          "type": "number",
+          "required": true,
+          "placeholder": "۱۰,۰۰۰,۰۰۰"
+        },
+        {
+          "name": "nationalCode",
+          "label": "کد ملی ۱۰ رقمی متقاضی",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "isActive": true,
+      "icon": "Building2"
+    },
+    {
+      "id": "srv_trade_card",
+      "title": "صدور و تمدید کارت بازرگانی",
+      "description": "اخذ کارت بازرگانی برای اشخاص حقیقی و حقوقی جهت واردات و صادرات کالا",
+      "price": 6800000,
+      "estCompletionDays": 10,
+      "category": "بازرگانی و تجارت",
+      "requiredDocuments": [
+        "کارت ملی و شناسنامه",
+        "عکس جدید",
+        "مدرک تحصیلی یا گواهی سابقه",
+        "سند یا اجاره‌نامه محل کسب"
+      ],
+      "formSchema": [
+        {
+          "name": "trade_type",
+          "label": "نوع کارت",
+          "type": "select",
+          "required": true,
+          "options": ["حقیقی", "حقوقی"]
+        },
+        {
+          "name": "activity_code",
+          "label": "حوزه فعالیت اصلی",
+          "type": "text",
+          "required": true,
+          "placeholder": "مثلاً مواد غذایی یا الکترونیک"
+        },
+        {
+          "name": "nationalCode",
+          "label": "کد ملی ۱۰ رقمی متقاضی",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "isActive": true,
+      "icon": "CreditCard"
+    },
+    {
+      "id": "srv_tax_declaration",
+      "title": "تنظیم و ارسال اظهارنامه مالیاتی",
+      "description": "محاسبه و ارسال اظهارنامه عملکرد و ارزش افزوده اصناف و شرکت‌ها",
+      "price": 2500000,
+      "estCompletionDays": 3,
+      "category": "مالیاتی",
+      "requiredDocuments": [
+        "اسناد مالی سال گذشته",
+        "صورت‌حساب‌های فروش",
+        "گواهی ثبت‌نام مؤدیان"
+      ],
+      "formSchema": [
+        {
+          "name": "tax_year",
+          "label": "سال مالیاتی",
+          "type": "select",
+          "required": true,
+          "options": ["۱۴۰۲", "۱۴۰۳"]
+        },
+        {
+          "name": "turnover",
+          "label": "گردش مالی تقریبی (تومان)",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "nationalCode",
+          "label": "کد ملی ۱۰ رقمی متقاضی",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "isActive": true,
+      "icon": "FileSpreadsheet"
+    },
+    {
+      "id": "srv_fuel_card",
+      "title": "کارت سوخت هوشمند",
+      "description": "ثبت‌نام و اخذ کارت سوخت هوشمند برای ناوگان حمل‌ونقل و اشخاص حقیقی",
+      "price": 1500000,
+      "estCompletionDays": 3,
+      "category": "حمل‌ونقل",
+      "requiredDocuments": [
+        "کارت ملی",
+        "گواهینامه رانندگی",
+        "سند یا اجاره‌نامه خودرو"
+      ],
+      "formSchema": [
+        {
+          "name": "vehicle_type",
+          "label": "نوع خودرو",
+          "type": "select",
+          "required": true,
+          "options": ["سواری", "وانت", "کامیون", "اتوبوس"]
+        },
+        {
+          "name": "plate_number",
+          "label": "شماره پلاک خودرو",
+          "type": "text",
+          "required": true,
+          "placeholder": "مثلاً ۱۲ ب ۳۴۵ ایران ۱۱"
+        },
+        {
+          "name": "nationalCode",
+          "label": "کد ملی ۱۰ رقمی متقاضی",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "isActive": true,
+      "icon": "Car"
+    },
+    {
+      "id": "srv_portal_reg",
+      "title": "ثبت‌نام در سامانه‌های دولتی",
+      "description": "ثبت‌نام و راه‌اندازی حساب کاربری در سامانه‌های دولتی مورد نیاز کسب‌وکار شما",
+      "price": 900000,
+      "estCompletionDays": 2,
+      "category": "ثبتی و حقوقی",
+      "requiredDocuments": [
+        "کارت ملی",
+        "شماره موبایل به نام متقاضی",
+        "ایمیل فعال"
+      ],
+      "formSchema": [
+        {
+          "name": "portal_name",
+          "label": "نام سامانه مورد نظر",
+          "type": "text",
+          "required": true,
+          "placeholder": "مثلاً سامانه جامع تجارت یا درگاه ملی خدمات"
+        },
+        {
+          "name": "nationalCode",
+          "label": "کد ملی ۱۰ رقمی متقاضی",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "isActive": true,
+      "icon": "Globe"
+    },
+    {
+      "id": "srv_influencer_reg",
+      "title": "ثبت‌نام اینفلوئنسرها",
+      "description": "ثبت‌نام فعالان رسانه‌های اجتماعی در سامانه رسمی پیام‌رسان‌ها و فعالیت تبلیغاتی",
+      "price": 1200000,
+      "estCompletionDays": 4,
+      "category": "رسانه و تبلیغات",
+      "requiredDocuments": [
+        "کارت ملی",
+        "لینک صفحات فعال در شبکه‌های اجتماعی",
+        "توضیح حوزه فعالیت"
+      ],
+      "formSchema": [
+        {
+          "name": "platform",
+          "label": "پلتفرم اصلی فعالیت",
+          "type": "select",
+          "required": true,
+          "options": ["اینستاگرام", "آپارات", "یوتیوب", "تلگرام", "سایر"]
+        },
+        {
+          "name": "followers_count",
+          "label": "تعداد دنبال‌کنندگان تقریبی",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "nationalCode",
+          "label": "کد ملی ۱۰ رقمی متقاضی",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "isActive": true,
+      "icon": "Users"
+    }
+  ]
+}
