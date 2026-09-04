@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { ServiceRequest, Service, Message, UploadedFile, User } from '../types.js';
+import { apiFetch } from '../utils/api.js';
 import ChatBox from './ChatBox.js';
+import PaymentGateway, { PaymentGatewayReceipt } from './PaymentGateway.js';
 import { 
   Clock, Eye, MessageSquare, CheckCircle2, FileText, AlertTriangle, ArrowRight, 
   ClipboardList, Sparkles, UserCheck, CreditCard, LayoutDashboard, FolderOpen, 
   Bot, ShieldCheck, User as UserIcon, Send, CheckCircle, Trash, Download, Plus, 
-  Sparkle, AlertCircle, RefreshCw
+  Sparkle, AlertCircle, RefreshCw, Wallet, ArrowUpRight, ArrowDownLeft, Shield, 
+  HelpCircle, Receipt, Check, Search, X, Ban, Star, Award, ThumbsUp
 } from 'lucide-react';
 import { formatPrice } from '../utils/jalali.js';
 
@@ -15,12 +18,37 @@ interface DashboardUserProps {
   services: Service[];
   onSendMessage: (requestId: string, content: string, attachmentName?: string, attachmentUrl?: string) => void;
   onRefreshRequests: () => void;
+  onUserUpdate?: (user: User) => void;
 }
 
-export default function DashboardUser({ currentUser, requests, services, onSendMessage, onRefreshRequests }: DashboardUserProps) {
+export default function DashboardUser({ 
+  currentUser, 
+  requests, 
+  services, 
+  onSendMessage, 
+  onRefreshRequests,
+  onUserUpdate 
+}: DashboardUserProps) {
   // Navigation State
-  const [activeMenu, setActiveMenu] = useState<'overview' | 'cases' | 'vault' | 'profile'>('overview');
+  const [activeMenu, setActiveMenu] = useState<'overview' | 'cases' | 'wallet' | 'vault' | 'profile'>('overview');
   const [selectedReq, setSelectedReq] = useState<ServiceRequest | null>(null);
+
+  // Cases Filter & Search State
+  const [caseSearchTerm, setCaseSearchTerm] = useState('');
+  const [caseStatusFilter, setCaseStatusFilter] = useState<'all' | 'under_review' | 'waiting_for_documents' | 'completed' | 'cancelled'>('all');
+
+  // Request Cancellation Modal & State
+  const [cancelModalReq, setCancelModalReq] = useState<ServiceRequest | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [cancelFeedback, setCancelFeedback] = useState<string | null>(null);
+
+  // Wallet State
+  const [walletBalance, setWalletBalance] = useState<number>(currentUser.walletBalance || 0);
+  const [topupAmount, setTopupAmount] = useState<string>('200000');
+  const [isTopupLoading, setIsTopupLoading] = useState(false);
+  const [topupSuccessMessage, setTopupSuccessMessage] = useState<string | null>(null);
+  const [activeZarinpalTopup, setActiveZarinpalTopup] = useState<{ amount: number } | null>(null);
+  const [payingRequestZarinpal, setPayingRequestZarinpal] = useState<ServiceRequest | null>(null);
 
   // Document Vault State
   const [vaultFiles, setVaultFiles] = useState<Array<{ id: string, name: string, size: string, uploadedAt: string, status: string, serviceTitle: string }>>([]);
@@ -29,15 +57,178 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
   const [profileData, setProfileData] = useState({
     firstName: currentUser.firstName,
     lastName: currentUser.lastName,
-    nationalId: '0019283746', // Mock default
+    nationalId: '0019283746',
     mobile: currentUser.phoneNumber || '09123456789',
     postalCode: '1439208311',
-    address: 'تهران، خیابان ولیعصر، نرسیده به میدان ونک، کوچه شقایق، پلاک ۴'
+    address: 'تهران، خیابان ولیعصر، بالاتر از میدان ونک، کوچه شقایق، پلاک ۴، واحد ۲'
   });
   const [isProfileSaved, setIsProfileSaved] = useState(false);
+  const [isProfileSaving, setIsProfileSaving] = useState(false);
+
+  // Rating and Review State
+  const [ratingStars, setRatingStars] = useState<number>(5);
+  const [hoverStars, setHoverStars] = useState<number>(0);
+  const [speedRating, setSpeedRating] = useState<number>(5);
+  const [accuracyRating, setAccuracyRating] = useState<number>(5);
+  const [reviewText, setReviewText] = useState<string>('');
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [reviewSuccessMessage, setReviewSuccessMessage] = useState<string | null>(null);
+  const [isEditingReview, setIsEditingReview] = useState(false);
+
+  // Sync review state when selectedReq changes
+  useEffect(() => {
+    if (selectedReq?.review) {
+      setRatingStars(selectedReq.review.rating || 5);
+      setReviewText(selectedReq.review.reviewText || '');
+      setSpeedRating(selectedReq.review.speedRating || 5);
+      setAccuracyRating(selectedReq.review.accuracyRating || 5);
+      setIsEditingReview(false);
+    } else {
+      setRatingStars(5);
+      setReviewText('');
+      setSpeedRating(5);
+      setAccuracyRating(5);
+      setIsEditingReview(true);
+    }
+    setReviewSuccessMessage(null);
+  }, [selectedReq?.id, selectedReq?.review]);
+
+  // Handle Review Submission
+  const handleSubmitReview = async () => {
+    if (!selectedReq) return;
+    setIsSubmittingReview(true);
+    try {
+      const res = await apiFetch(`/api/v1/requests/${selectedReq.id}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rating: ratingStars,
+          reviewText,
+          speedRating,
+          accuracyRating,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        setReviewSuccessMessage("نظر و امتیاز شما با موفقیت ثبت شد. از همراهی شما با سامانه امیران سپاسگزاریم.");
+        setIsEditingReview(false);
+        onRefreshRequests();
+        if (data.request) {
+          setSelectedReq(data.request);
+        }
+      } else {
+        alert(data.error || "خطا در ثبت نظر");
+      }
+    } catch (e) {
+      console.error("Failed to submit review:", e);
+      alert("خطا در برقراری ارتباط با سرور");
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  };
+
+  // Keep walletBalance in sync with currentUser prop
+  useEffect(() => {
+    if (currentUser.walletBalance !== undefined) {
+      setWalletBalance(currentUser.walletBalance);
+    }
+  }, [currentUser.walletBalance]);
+
+  // Handle Request Cancellation with Refund
+  const handleConfirmCancel = async () => {
+    if (!cancelModalReq) return;
+    setIsCancelling(true);
+    try {
+      const res = await apiFetch(`/api/v1/requests/${cancelModalReq.id}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'انصراف کاربر از پیگیری پرونده و استرداد وجه' })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setCancelFeedback(`پرونده «${cancelModalReq.trackingCode}» لغو گردید و مبلغ ${formatPrice(data.refundAmount || 0)} بلافاصله به کیف پول شما استرداد شد.`);
+        setCancelModalReq(null);
+        onRefreshRequests();
+        if (data.newWalletBalance !== undefined) {
+          setWalletBalance(data.newWalletBalance);
+          if (onUserUpdate) {
+            onUserUpdate({ ...currentUser, walletBalance: data.newWalletBalance });
+          }
+        }
+        setTimeout(() => setCancelFeedback(null), 6000);
+      } else {
+        alert(data.error || "خطا در لغو پرونده");
+      }
+    } catch (err) {
+      alert("خطا در برقراری ارتباط با سرور");
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
+  // Handle Profile Update Persistence
+  const handleProfileSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsProfileSaving(true);
+    try {
+      const res = await apiFetch(`/api/v1/users/${currentUser.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          firstName: profileData.firstName,
+          lastName: profileData.lastName,
+          phoneNumber: profileData.mobile,
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setIsProfileSaved(true);
+        if (onUserUpdate && data.user) {
+          onUserUpdate({
+            ...currentUser,
+            ...data.user,
+            nationalId: profileData.nationalId,
+            address: profileData.address,
+            postalCode: profileData.postalCode
+          });
+        }
+        setTimeout(() => setIsProfileSaved(false), 3500);
+      } else {
+        alert(data.error || "خطا در ذخیره مشخصات");
+      }
+    } catch (err) {
+      alert("خطا در برقراری ارتباط با سرور");
+    } finally {
+      setIsProfileSaving(false);
+    }
+  };
 
   // Filter requests belonging to current user
   const userRequests = requests.filter((r) => r.customerId === currentUser.id);
+
+  // Auto-sync selectedReq when requests prop updates
+  useEffect(() => {
+    if (selectedReq) {
+      const updated = requests.find((r) => r.id === selectedReq.id);
+      if (updated) {
+        setSelectedReq(updated);
+      }
+    }
+  }, [requests]);
+
+  // Periodic polling when viewing active request (throttled to 20s to be
+  // serverless-friendly; pauses while the tab is hidden)
+  useEffect(() => {
+    if (!selectedReq) return;
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        onRefreshRequests();
+      }
+    };
+    const timer = setInterval(tick, 20000);
+    return () => clearInterval(timer);
+  }, [selectedReq]);
 
   // Auto-generate Vault Files on load from user requests
   useEffect(() => {
@@ -72,22 +263,58 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'completed':
-        return <span className="status-pill status-success">تکمیل شده</span>;
+        return <span className="status-pill status-success text-xs">تکمیل شده</span>;
       case 'in_progress':
-        return <span className="status-pill status-progress">در حال انجام</span>;
+        return <span className="status-pill status-progress text-xs">در حال انجام</span>;
       case 'under_review':
-        return <span className="status-pill status-progress">بررسی مدارک</span>;
+        return <span className="status-pill status-progress text-xs">بررسی مدارک</span>;
       case 'waiting_for_documents':
-        return <span className="status-pill status-waiting">نیاز به اصلاح مدارک</span>;
+        return <span className="status-pill status-waiting text-xs">نیاز به اصلاح مدارک</span>;
       case 'pending':
-        return <span className="status-pill status-pending">منتظر پرداخت</span>;
+        return <span className="status-pill status-pending text-xs">منتظر پرداخت</span>;
+      case 'rejected':
+        return <span className="status-pill status-waiting text-xs">رد شده (مبلغ عودت داده شد)</span>;
+      case 'cancelled':
+        return <span className="status-pill status-waiting text-xs">لغو شده (مبلغ عودت داده شد)</span>;
       default:
-        return <span className="status-pill status-waiting">{status}</span>;
+        return <span className="status-pill status-waiting text-xs">{status}</span>;
     }
   };
 
   const activeRequests = userRequests.filter(r => r.status !== 'completed' && r.status !== 'rejected' && r.status !== 'cancelled');
   const completedRequests = userRequests.filter(r => r.status === 'completed');
+
+  // Compute transaction records from requests and refunds
+  const transactionHistory = [
+    ...userRequests
+      .filter(r => r.invoice && r.invoice.status === 'paid')
+      .map(r => ({
+        id: `tx-pay-${r.id}`,
+        title: `پرداخت هزینه پرونده: ${getServiceTitle(r.serviceId)}`,
+        trackingCode: r.trackingCode,
+        amount: -r.invoice!.amount,
+        date: r.invoice!.paid_at || r.created_at,
+        type: 'debit' as const,
+        status: 'موفق'
+      })),
+    ...userRequests
+      .filter(r => (r.status === 'cancelled' || r.status === 'rejected') && r.invoice && r.invoice.refunded)
+      .map(r => ({
+        id: `tx-ref-${r.id}`,
+        title: `بازگشت وجه به علت لغو پرونده: ${getServiceTitle(r.serviceId)}`,
+        trackingCode: r.trackingCode,
+        amount: r.invoice!.amount,
+        date: r.invoice!.refunded_at || r.updated_at,
+        type: 'refund' as const,
+        status: 'واریز شد'
+      }))
+  ].sort((a, b) => b.id.localeCompare(a.id));
+
+  // Handle Wallet Top-up via ZarinPal Gateway
+  const handleTopup = (amountToAdd: number) => {
+    if (!amountToAdd || amountToAdd <= 0) return;
+    setActiveZarinpalTopup({ amount: amountToAdd });
+  };
 
   // Vault upload simulator
   const handleVaultUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -106,47 +333,60 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 rtl-dir text-right animate-fade-in">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 rtl-dir text-right animate-fade-in font-sans">
       
       {/* Header Profile Title section */}
-      <div className="mb-8 bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 bg-purple-50 text-[#9c27b0] rounded-2xl flex items-center justify-center font-bold text-lg border border-purple-100">
+      <div className="mb-8 bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-5">
+        <div className="flex items-center gap-4 sm:gap-5">
+          <div className="w-16 h-16 bg-gradient-to-br from-purple-100 to-purple-200 text-[#9c27b0] rounded-2xl flex items-center justify-center font-black text-2xl border border-purple-200 shadow-xs">
             {currentUser.firstName[0]}
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-black text-slate-800">{currentUser.firstName} {currentUser.lastName}</h1>
-              <span className="bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-100 flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>هویت احراز شده</span>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl sm:text-2xl font-black text-slate-900">{currentUser.firstName} {currentUser.lastName}</h1>
+              <span className="bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full text-xs font-bold border border-emerald-200 flex items-center gap-1.5 shadow-2xs">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <span>احراز هویت شده</span>
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-1">به پرتال کارگزاری ملی ثبتی و اداری خوش آمدید • شماره عضویت: AM-{currentUser.id}</p>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1 font-medium">سامانه ملی خدمات اداری و ثبتی امیران • شماره اشتراک: AM-{currentUser.id}</p>
           </div>
         </div>
         
-        {/* Quick Sync */}
-        <button
-          onClick={onRefreshRequests}
-          className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-100 rounded-xl text-xs font-bold text-slate-600 transition-all flex items-center gap-1.5 cursor-pointer self-stretch md:self-auto justify-center"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>بروزرسانی وضعیت کارتابل</span>
-        </button>
+        {/* Quick Actions in Header */}
+        <div className="flex items-center gap-3 self-stretch md:self-auto">
+          {/* Quick Wallet chip in header */}
+          <button
+            onClick={() => setActiveMenu('wallet')}
+            className="flex-1 md:flex-initial px-4 py-2.5 bg-gradient-to-r from-amber-50 to-amber-100 hover:from-amber-100 hover:to-amber-200 border border-amber-300 text-amber-900 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+          >
+            <Wallet className="w-4 h-4 text-amber-600" />
+            <span>موجودی: {formatPrice(walletBalance)}</span>
+          </button>
+
+          <button
+            onClick={onRefreshRequests}
+            className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-xs sm:text-sm font-bold text-slate-700 transition-all flex items-center gap-2 cursor-pointer justify-center"
+            title="بروزرسانی داده‌ها"
+          >
+            <RefreshCw className="w-4 h-4 text-slate-500" />
+            <span className="hidden sm:inline">بروزرسانی</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Grid: Sidebar Menu + Tab Contents */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         
         {/* Sidebar Navigation */}
-        <div className="lg:col-span-3 space-y-2 bg-white p-4 rounded-3xl border border-slate-100 shadow-sm">
-          <span className="text-[10px] font-bold text-slate-400 px-3 uppercase tracking-wider block mb-3">منوی کاربری</span>
+        <div className="lg:col-span-3 space-y-2 bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs">
+          <span className="text-xs font-black text-slate-400 px-3 uppercase tracking-wider block mb-3">منوی دسترسی کاربری</span>
           {[
-            { id: 'overview', label: 'داشبورد کاربری (Overview)', icon: LayoutDashboard },
+            { id: 'overview', label: 'داشبورد و خلاصه وضعیت', icon: LayoutDashboard },
             { id: 'cases', label: 'کارتابل پرونده‌های من', icon: FolderOpen, count: userRequests.length },
-            { id: 'vault', label: 'بایگانی مدارک الکترونیک', icon: FileText },
-            { id: 'profile', label: 'اطلاعات هویتی و آدرس', icon: UserIcon }
+            { id: 'wallet', label: 'کیف پول و تراکنش‌ها', icon: Wallet, highlight: true },
+            { id: 'vault', label: 'بایگانی اسناد الکترونیک', icon: FileText },
+            { id: 'profile', label: 'اطلاعات هویتی و سکونت', icon: UserIcon }
           ].map((item) => {
             const Icon = item.icon;
             const isCurrent = activeMenu === item.id;
@@ -155,30 +395,34 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
                 key={item.id}
                 onClick={() => {
                   setActiveMenu(item.id as any);
-                  setSelectedReq(null); // Clear selected request drilldown
+                  setSelectedReq(null);
                 }}
-                className={`w-full px-4 py-3 text-xs font-bold rounded-xl transition-all flex items-center justify-between cursor-pointer
+                className={`w-full px-4 py-3.5 text-xs sm:text-sm font-black rounded-2xl transition-all flex items-center justify-between cursor-pointer
                   ${isCurrent 
                     ? 'bg-[#9c27b0] text-white shadow-md shadow-purple-900/15' 
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    : item.highlight 
+                    ? 'text-amber-900 bg-amber-50/70 hover:bg-amber-100 border border-amber-200/60'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                   }
                 `}
               >
-                <div className="flex items-center gap-2.5">
-                  <Icon className="w-4.5 h-4.5 shrink-0" />
+                <div className="flex items-center gap-3">
+                  <Icon className={`w-5 h-5 shrink-0 ${isCurrent ? 'text-white' : item.highlight ? 'text-amber-600' : 'text-slate-500'}`} />
                   <span>{item.label}</span>
                 </div>
                 
-                {/* Count badge */}
-                {item.count !== undefined && item.count > 0 && (
-                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold 
-                    ${isCurrent ? 'bg-purple-700 text-white' : 'bg-slate-100 text-slate-600'}
+                {/* Count / Badge */}
+                {item.count !== undefined && item.count > 0 ? (
+                  <span className={`px-2 py-0.5 rounded-full text-xs font-black 
+                    ${isCurrent ? 'bg-purple-800 text-white' : 'bg-slate-100 text-slate-700'}
                   `}>
                     {item.count}
                   </span>
-                )}
-
-
+                ) : item.highlight ? (
+                  <span className={`text-[11px] font-black px-2 py-0.5 rounded-md ${isCurrent ? 'bg-purple-800 text-white' : 'bg-amber-200 text-amber-900'}`}>
+                    {formatPrice(walletBalance)}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -187,15 +431,15 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
         {/* Tab content area */}
         <div className="lg:col-span-9">
           
-          {/* Sub-state logic: If they are viewing request details */}
+          {/* Sub-state: Viewing single request drilldown */}
           {selectedReq ? (
             <div className="space-y-6">
               <button
                 onClick={() => setSelectedReq(null)}
-                className="inline-flex items-center gap-1.5 text-xs text-[#9c27b0] hover:text-purple-800 font-bold transition-colors cursor-pointer bg-purple-50 px-3 py-1.5 rounded-lg border border-purple-100"
+                className="inline-flex items-center gap-2 text-xs sm:text-sm text-[#9c27b0] hover:text-purple-800 font-black transition-colors cursor-pointer bg-purple-50 hover:bg-purple-100 px-4 py-2 rounded-xl border border-purple-200"
               >
                 <ArrowRight className="w-4 h-4" />
-                <span>بازگشت به لیست پرونده‌ها</span>
+                <span>بازگشت به کارتابل پرونده‌ها</span>
               </button>
 
               {/* Request Detail Card */}
@@ -205,70 +449,62 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
                 <div className="lg:col-span-7 space-y-6">
                   
                   {/* Header Box */}
-                  <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
+                  <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
                     <div className="flex justify-between items-start">
                       <div>
-                        <span className="text-[10px] text-slate-400 font-mono">کد رهگیری پرونده: {selectedReq.trackingCode}</span>
-                        <h2 className="text-base font-black text-slate-800 mt-1">{getServiceTitle(selectedReq.serviceId)}</h2>
+                        <span className="text-xs text-slate-500 font-mono font-bold block">کد رهگیری پرونده: {selectedReq.trackingCode}</span>
+                        <h2 className="text-base sm:text-lg font-black text-slate-900 mt-1">{getServiceTitle(selectedReq.serviceId)}</h2>
                       </div>
                       {getStatusBadge(selectedReq.status)}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4 text-xs text-slate-500 border-t border-slate-100 pt-4 font-semibold">
-                      <div>تاریخ ثبت پرونده: <strong className="text-slate-700">{selectedReq.created_at}</strong></div>
-                      <div>آخرین آپدیت کارشناس: <strong className="text-slate-700">{selectedReq.updated_at}</strong></div>
+                    <div className="grid grid-cols-2 gap-4 text-xs sm:text-sm text-slate-600 border-t border-slate-100 pt-4 font-semibold">
+                      <div>تاریخ ثبت پرونده: <strong className="text-slate-800">{selectedReq.created_at}</strong></div>
+                      <div>آخرین بروزرسانی: <strong className="text-slate-800">{selectedReq.updated_at}</strong></div>
                     </div>
                   </div>
 
                   {/* Form fields */}
-                  <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
-                    <h3 className="text-xs font-black text-slate-800 flex items-center gap-2">
-                      <ClipboardList className="w-4.5 h-4.5 text-[#9c27b0]" />
-                      <span>مشخصات ثبت شده در فرم خدمات</span>
+                  <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
+                    <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                      <ClipboardList className="w-5 h-5 text-[#9c27b0]" />
+                      <span>مشخصات ثبت شده در فرم درخواست</span>
                     </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-50/50 p-4 rounded-xl border border-slate-100/60 font-semibold">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm bg-slate-50/70 p-4 rounded-2xl border border-slate-200/60 font-semibold">
                       {Object.entries(selectedReq.formData).map(([key, value]) => (
-                        <div key={key} className="flex justify-between p-1.5 border-b border-slate-100 last:border-b-0">
-                          <span className="text-slate-400">{key}:</span>
-                          <span className="font-bold text-slate-800" dir="ltr">{value}</span>
+                        <div key={key} className="flex justify-between p-2 border-b border-slate-200/60 last:border-b-0">
+                          <span className="text-slate-500">{key}:</span>
+                          <span className="font-bold text-slate-900" dir="ltr">{value}</span>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  {/* Documents with correct feedback */}
-                  <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
-                    <h3 className="text-xs font-black text-slate-800">وضعیت تایید مدارک ارسالی</h3>
+                  {/* Documents with feedback */}
+                  <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
+                    <h3 className="text-sm font-black text-slate-900">وضعیت و اصالت مدارک بارگذاری شده</h3>
                     <div className="space-y-3">
                       {selectedReq.documents.map((doc) => (
-                        <div key={doc.id} className="flex justify-between items-center p-3.5 bg-slate-50/50 border border-slate-100 rounded-xl text-xs">
+                        <div key={doc.id} className="flex justify-between items-center p-4 bg-slate-50/70 border border-slate-200/80 rounded-2xl text-xs sm:text-sm">
                           <div className="flex items-center gap-3">
                             <FileText className="w-5 h-5 text-slate-400 shrink-0" />
                             <div>
-                              <p className="font-bold text-slate-800 max-w-[200px] truncate" dir="ltr">{doc.name}</p>
-                              <p className="text-[10px] text-slate-400 font-mono mt-0.5">{doc.size}</p>
+                              <p className="font-black text-slate-900 max-w-[220px] truncate" dir="ltr">{doc.name}</p>
+                              <p className="text-xs text-slate-500 font-mono mt-0.5">{doc.size}</p>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-4">
+                          <div className="flex items-center gap-3">
                             {doc.status === 'approved' ? (
-                              <span className="text-[10px] font-black bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded border border-emerald-100">تایید شده</span>
+                              <span className="text-xs font-black bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-md border border-emerald-200">تایید شده</span>
                             ) : doc.status === 'rejected' ? (
                               <div className="text-right space-y-0.5">
-                                <span className="text-[10px] font-black bg-red-50 text-red-600 px-2 py-0.5 rounded border border-red-100">نیاز به اصلاح</span>
-                                {doc.feedback && <p className="text-[9px] text-red-500 font-bold">{doc.feedback}</p>}
+                                <span className="text-xs font-black bg-rose-50 text-rose-700 px-2.5 py-1 rounded-md border border-rose-200">نیاز به اصلاح</span>
+                                {doc.feedback && <p className="text-xs text-rose-600 font-bold">{doc.feedback}</p>}
                               </div>
                             ) : (
-                              <span className="text-[10px] font-black bg-yellow-50 text-yellow-600 px-2 py-0.5 rounded border border-yellow-100">در انتظار بررسی</span>
+                              <span className="text-xs font-black bg-amber-50 text-amber-700 px-2.5 py-1 rounded-md border border-amber-200">در حال ارزیابی</span>
                             )}
-
-                            <a
-                              href="#"
-                              onClick={(e) => { e.preventDefault(); alert("دانلود فایل ایمن با موفقیت شبیه‌سازی شد"); }}
-                              className="text-xs text-[#9c27b0] hover:underline font-bold"
-                            >
-                              مشاهده فایل
-                            </a>
                           </div>
                         </div>
                       ))}
@@ -276,112 +512,504 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
                   </div>
 
                   {/* Timeline */}
-                  <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
-                    <h3 className="text-xs font-black text-slate-800">مراحل زمانبندی و تاییدات فیزیکی</h3>
-                    <div className="space-y-6 relative border-r-2 border-slate-100 pr-5 mr-3">
+                  <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
+                    <h3 className="text-sm font-black text-slate-900">مراحل زمان‌بندی و پیگیری پرونده</h3>
+                    <div className="space-y-6 relative border-r-2 border-slate-200 pr-5 mr-3">
                       {selectedReq.timeline.map((event) => (
-                        <div key={event.id} className="relative">
-                          {/* Node Dot */}
-                          <span className="absolute -right-[27px] top-1 w-3 h-3 rounded-full bg-[#9c27b0] border-2 border-white ring-4 ring-purple-50"></span>
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between text-xs font-bold text-slate-800">
-                              <span>{event.title}</span>
-                              <span className="text-[10px] text-slate-400 font-medium font-mono">{event.timestamp}</span>
+                        <div key={event.id} className="relative group">
+                          <div className="absolute -right-[27px] top-1 w-3.5 h-3.5 rounded-full bg-purple-600 border-2 border-white ring-4 ring-purple-100"></div>
+                          <div>
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-xs sm:text-sm font-black text-slate-900">{event.title}</h4>
+                              <span className="text-xs text-slate-400 font-mono">{event.timestamp}</span>
                             </div>
-                            <p className="text-[11px] text-slate-400 leading-normal font-medium">{event.description}</p>
+                            <p className="text-xs sm:text-sm text-slate-600 mt-1 font-medium leading-relaxed">{event.description}</p>
                           </div>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                </div>
+                  {/* OFFICIAL FINAL DOCUMENT ISSUED BY OPERATOR */}
+                  {(selectedReq.status === 'completed' || selectedReq.finalDocument) && (
+                    <div className="bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 text-white p-6 sm:p-7 rounded-3xl shadow-lg relative overflow-hidden space-y-4">
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                        <div className="flex items-center gap-3.5">
+                          <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center border border-white/30 shrink-0">
+                            <Award className="w-7 h-7 text-amber-300" />
+                          </div>
+                          <div>
+                            <div className="inline-flex items-center gap-1.5 bg-white/20 px-2.5 py-0.5 rounded-full text-[10px] font-bold mb-1 border border-white/20">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-200" />
+                              <span>تاییدیه نهایی اداری و ممهور به مهر پیشخوان</span>
+                            </div>
+                            <h3 className="text-base sm:text-lg font-black">
+                              {selectedReq.finalDocument?.documentType || "سند و گواهی رسمی صادر شده"}
+                            </h3>
+                          </div>
+                        </div>
 
-                {/* Right Column: Chatbox */}
-                <div className="lg:col-span-5 space-y-6">
-                  <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-3">
-                    <div className="w-10 h-10 bg-purple-50 text-[#9c27b0] rounded-full flex items-center justify-center border border-purple-100">
-                      <UserCheck className="w-5 h-5" />
+                        <div className="text-left sm:text-right bg-black/15 px-3 py-1.5 rounded-xl border border-white/10">
+                          <span className="text-[10px] text-emerald-200 block">شماره ثبت رسمی:</span>
+                          <span className="font-mono text-xs font-black tracking-wider text-amber-200">
+                            {selectedReq.finalDocument?.certNumber || `AMR-${selectedReq.trackingCode.replace(/\D/g, '') || '924102'}`}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="p-4 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                        <div className="text-xs space-y-0.5">
+                          <p className="font-bold">
+                            نام فایل: <span className="font-mono text-emerald-100" dir="ltr">{selectedReq.finalDocument?.name || `نتیجه_نهایی_${selectedReq.trackingCode}.pdf`}</span>
+                          </p>
+                          <p className="text-[11px] text-emerald-200">
+                            حجم سند: {selectedReq.finalDocument?.size || '1.8 MB'} • تاریخ صدور: {selectedReq.finalDocument?.issuedAt || selectedReq.updated_at}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => alert(`دانلود سند رسمی «${selectedReq.finalDocument?.name || 'گواهی_نهایی.pdf'}» با تاییدیه دیجیتال پیشخوان امیران با موفقیت آغاز شد.`)}
+                          className="w-full sm:w-auto px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Download className="w-4 h-4" />
+                          <span>دانلود مستقیم سند نهایی</span>
+                        </button>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-800">کارشناس پرونده: علیرضا محسنی</h4>
-                      <p className="text-[10px] text-slate-400 mt-0.5">اپراتور ارشد و مشاور رسمی کارگزاری</p>
+                  )}
+
+                  {/* CUSTOMER RATING & REVIEW SYSTEM (When Completed) */}
+                  {selectedReq.status === 'completed' && (
+                    <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs space-y-5">
+                      <div className="flex justify-between items-center pb-3 border-b border-slate-100">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-200/80">
+                            <Star className="w-5 h-5 fill-amber-400 text-amber-500" />
+                          </div>
+                          <div>
+                            <h3 className="text-sm sm:text-base font-black text-slate-900">
+                              ثبت امتیاز و نظر سنجی کیفیت خدمت
+                            </h3>
+                            <p className="text-[11px] text-slate-500">
+                              بازخورد شما موجب ارتقای سطح کیفی و دقت کارشناسان پیشخوان خواهد بود.
+                            </p>
+                          </div>
+                        </div>
+
+                        {selectedReq.review && !isEditingReview && (
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingReview(true)}
+                            className="text-xs text-[#9c27b0] hover:underline font-black cursor-pointer"
+                          >
+                            ویرایش نظر
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Success Feedback Alert */}
+                      {reviewSuccessMessage && (
+                        <div className="p-4 bg-emerald-50 text-emerald-800 text-xs font-bold rounded-2xl border border-emerald-200 flex items-center gap-2 animate-fade-in">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>{reviewSuccessMessage}</span>
+                        </div>
+                      )}
+
+                      {/* Display already submitted review in read-only state */}
+                      {selectedReq.review && !isEditingReview ? (
+                        <div className="bg-gradient-to-r from-amber-50/70 via-orange-50/50 to-amber-50/70 p-5 rounded-2xl border border-amber-200/80 space-y-3">
+                          <div className="flex justify-between items-center">
+                            <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-1 text-amber-400">
+                                {[1, 2, 3, 4, 5].map((star) => (
+                                  <Star
+                                    key={star}
+                                    className={`w-5 h-5 ${star <= selectedReq.review!.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'}`}
+                                  />
+                                ))}
+                              </div>
+                              <span className="text-xs font-black text-amber-950">
+                                ({selectedReq.review.rating} از ۵ ستاره)
+                              </span>
+                            </div>
+
+                            <span className="text-[11px] font-mono text-slate-400">
+                              ثبت شده در: {selectedReq.review.created_at}
+                            </span>
+                          </div>
+
+                          {selectedReq.review.reviewText && (
+                            <p className="text-xs text-slate-800 font-medium bg-white/90 p-3.5 rounded-xl border border-amber-100 leading-relaxed">
+                              «{selectedReq.review.reviewText}»
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap gap-4 pt-1 text-xs text-slate-600 font-bold">
+                            <span>سرعت انجام کار: <strong className="text-amber-800 font-black">{selectedReq.review.speedRating || 5} از ۵</strong></span>
+                            <span>•</span>
+                            <span>دقت و پاسخگویی: <strong className="text-amber-800 font-black">{selectedReq.review.accuracyRating || 5} از ۵</strong></span>
+                          </div>
+                        </div>
+                      ) : (
+                        /* Rating Form */
+                        <div className="space-y-4 animate-fade-in">
+                          {/* 5-Star interactive picker */}
+                          <div className="text-center py-2 space-y-2">
+                            <span className="text-xs font-bold text-slate-600 block">
+                              به طور کلی چقدر از انجام این خدمت رضایت داشتید؟
+                            </span>
+                            
+                            <div className="flex items-center justify-center gap-2 py-1" dir="ltr">
+                              {[1, 2, 3, 4, 5].map((star) => {
+                                const isFilled = (hoverStars || ratingStars) >= star;
+                                return (
+                                  <button
+                                    key={star}
+                                    type="button"
+                                    onClick={() => setRatingStars(star)}
+                                    onMouseEnter={() => setHoverStars(star)}
+                                    onMouseLeave={() => setHoverStars(0)}
+                                    className="p-1 transition-transform hover:scale-125 cursor-pointer focus:outline-none"
+                                  >
+                                    <Star
+                                      className={`w-8 h-8 transition-colors ${
+                                        isFilled ? 'fill-amber-400 text-amber-400 drop-shadow-xs' : 'text-slate-200'
+                                      }`}
+                                    />
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <span className="inline-block text-xs font-black text-[#9c27b0] bg-purple-50 px-3 py-1 rounded-full border border-purple-100">
+                              {ratingStars === 5 ? 'عالی و بی‌نقص ⭐⭐⭐⭐⭐' :
+                               ratingStars === 4 ? 'خیلی خوب و منظم ⭐⭐⭐⭐' :
+                               ratingStars === 3 ? 'خوب و قابل قبول ⭐⭐⭐' :
+                               ratingStars === 2 ? 'متوسط و نیازمند بهبود ⭐⭐' : 'ضعیف و ناراضی ⭐'}
+                            </span>
+                          </div>
+
+                          {/* Sub-ratings: Speed & Accuracy */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-1.5">
+                              <label className="text-[11px] font-bold text-slate-600 block">سرعت انجام کار اداری:</label>
+                              <div className="flex gap-1.5">
+                                {[5, 4, 3, 2, 1].map((num) => (
+                                  <button
+                                    key={num}
+                                    type="button"
+                                    onClick={() => setSpeedRating(num)}
+                                    className={`flex-1 py-1.5 text-xs font-black rounded-lg transition-all cursor-pointer ${
+                                      speedRating === num
+                                        ? 'bg-[#9c27b0] text-white shadow-xs'
+                                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {num}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-1.5">
+                              <label className="text-[11px] font-bold text-slate-600 block">دقت و پاسخگویی کارشناس:</label>
+                              <div className="flex gap-1.5">
+                                {[5, 4, 3, 2, 1].map((num) => (
+                                  <button
+                                    key={num}
+                                    type="button"
+                                    onClick={() => setAccuracyRating(num)}
+                                    className={`flex-1 py-1.5 text-xs font-black rounded-lg transition-all cursor-pointer ${
+                                      accuracyRating === num
+                                        ? 'bg-[#9c27b0] text-white shadow-xs'
+                                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {num}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Review Text Input */}
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-bold text-slate-700 block">
+                              تجربه، نظر یا پیشنهاد شما برای کارشناس (اختیاری):
+                            </label>
+                            <textarea
+                              rows={3}
+                              placeholder="توضیحات خود درباره پیگیری، زمان‌بندی و کیفیت خدمت را بنویسید..."
+                              value={reviewText}
+                              onChange={(e) => setReviewText(e.target.value)}
+                              className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] outline-none p-3.5 rounded-2xl text-xs font-medium text-slate-800 leading-relaxed"
+                            />
+                          </div>
+
+                          {/* Submit button */}
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={isSubmittingReview}
+                              onClick={handleSubmitReview}
+                              className="flex-1 py-3 bg-[#9c27b0] hover:bg-purple-800 text-white font-black rounded-2xl text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                              {isSubmittingReview ? (
+                                <>
+                                  <RefreshCw className="w-4 h-4 animate-spin" />
+                                  <span>در حال ثبت نظر...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Star className="w-4 h-4 fill-white" />
+                                  <span>ثبت نهایی امتیاز و نظر</span>
+                                </>
+                              )}
+                            </button>
+
+                            {selectedReq.review && (
+                              <button
+                                type="button"
+                                onClick={() => setIsEditingReview(false)}
+                                className="px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-2xl text-xs cursor-pointer"
+                              >
+                                انصراف
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
+                  )}
+
+                  {/* Financial Status & Cancellation/Refund Card */}
+                  <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
+                    <div className="flex justify-between items-center">
+                      <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                        <Receipt className="w-5 h-5 text-[#9c27b0]" />
+                        <span>وضعیت مالی و فاکتور پرونده</span>
+                      </h3>
+                      <span className="text-xs font-mono font-bold text-slate-500">
+                        شناسه فاکتور: {selectedReq.invoice?.id || selectedReq.trackingCode}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-slate-50 p-4 rounded-2xl border border-slate-100 font-semibold">
+                      <div>
+                        <span className="text-slate-400 block mb-1">مبلغ پرداختی:</span>
+                        <span className="font-black text-slate-900 text-sm">{formatPrice(selectedReq.invoice?.amount || 0)}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block mb-1">شیوه پرداخت:</span>
+                        <span className="font-bold text-purple-800">
+                          {selectedReq.invoice?.paymentMethod === 'wallet' ? 'کیف پول الکترونیکی' : 'درگاه امن زرین‌پال و شاپرک'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block mb-1">وضعیت تسویه:</span>
+                        {selectedReq.status === 'cancelled' ? (
+                          <span className="text-rose-700 font-bold bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                            مسترد شده به کیف پول
+                          </span>
+                        ) : selectedReq.invoice?.paid || selectedReq.status !== 'pending' ? (
+                          <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                            پرداخت قطعی و تایید شده
+                          </span>
+                        ) : (
+                          <span className="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                            در انتظار پرداخت
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Show Zarinpal Reference code if paid */}
+                    {selectedReq.paymentTrackingCode && (
+                      <div className="flex justify-between items-center text-xs text-slate-700 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                        <span className="font-bold text-slate-600">شماره تراکنش شاپرک (RefID):</span>
+                        <span className="font-mono font-black text-emerald-700 bg-white px-2 py-0.5 rounded border border-slate-200">
+                          {selectedReq.paymentTrackingCode}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* If unpaid, show ZarinPal Payment button */}
+                    {selectedReq.invoice && selectedReq.invoice.status !== 'paid' && selectedReq.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => setPayingRequestZarinpal(selectedReq)}
+                        className="w-full mt-2 py-3 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer"
+                      >
+                        <CreditCard className="w-4 h-4" />
+                        <span>پرداخت آنلاین با درگاه زرین‌پال ({formatPrice(selectedReq.invoice.amount)})</span>
+                      </button>
+                    )}
+
+                    {/* If cancellable */}
+                    {['pending', 'waiting_for_documents', 'under_review'].includes(selectedReq.status) && (
+                      <div className="pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setCancelModalReq(selectedReq)}
+                          className="w-full py-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-2xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+                        >
+                          <Ban className="w-4 h-4" />
+                          <span>انصراف از پرونده و استرداد فوری وجه به کیف پول ({formatPrice(selectedReq.invoice?.amount || 0)})</span>
+                        </button>
+                        <p className="text-[11px] text-slate-400 text-center mt-1.5 font-medium">
+                          در صورت انصراف، ۱۰۰٪ مبلغ پرداختی بلافاصله به حساب کیف پول کاربری شما افزوده می‌گردد.
+                        </p>
+                      </div>
+                    )}
+
+                    {selectedReq.status === 'cancelled' && (
+                      <div className="bg-rose-50/70 border border-rose-200 p-4 rounded-2xl text-xs text-rose-800 font-bold flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span>این پرونده لغو گردیده و وجه آن به طور کامل به کیف پول شما استرداد شده است.</span>
+                      </div>
+                    )}
                   </div>
 
-                  <ChatBox
-                    messages={selectedReq.messages}
-                    currentUserId={currentUser.id}
-                    currentUserRole={currentUser.role}
-                    currentUserName={`${currentUser.firstName} ${currentUser.lastName}`}
-                    onSendMessage={(content, attName, attUrl) => onSendMessage(selectedReq.id, content, attName, attUrl)}
-                  />
+                </div>
+
+                {/* Right Column: Live Chat with Operator */}
+                <div className="lg:col-span-5">
+                  <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-6 sticky top-24">
+                    <ChatBox
+                      messages={selectedReq.messages}
+                      currentUserId={currentUser.id}
+                      currentUserName={`${currentUser.firstName} ${currentUser.lastName}`}
+                      currentUserRole="customer"
+                      onSendMessage={(content, attName, attUrl) => onSendMessage(selectedReq.id, content, attName, attUrl)}
+                    />
+                  </div>
                 </div>
 
               </div>
             </div>
           ) : (
-            /* Standard Tabs content */
-            <div className="space-y-6">
-              
-              {/* MENU 1: OVERVIEW */}
+            <div>
+              {/* TAB 1: OVERVIEW */}
               {activeMenu === 'overview' && (
-                <div className="space-y-6">
+                <div className="space-y-8">
                   
-                  {/* Stats Counter Grid */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-                    <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-                      <div className="w-12 h-12 bg-purple-50 text-[#9c27b0] rounded-2xl flex items-center justify-center border border-purple-100">
+                  {/* 4-Item Statistics & Wallet Counter Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                    
+                    {/* Wallet Card Stat */}
+                    <div className="bg-gradient-to-br from-amber-500 to-amber-600 text-white p-5 rounded-3xl shadow-sm flex flex-col justify-between h-36">
+                      <div className="flex justify-between items-start">
+                        <span className="text-xs font-black text-amber-100">موجودی کیف پول</span>
+                        <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center">
+                          <Wallet className="w-4 h-4 text-white" />
+                        </div>
+                      </div>
+                      <div>
+                        <p className="text-xl font-black">{formatPrice(walletBalance)}</p>
+                        <button
+                          onClick={() => setActiveMenu('wallet')}
+                          className="mt-2 text-xs font-bold bg-white text-amber-900 px-3 py-1 rounded-lg hover:bg-amber-50 transition-all cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>افزایش اعتبار</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+                      <div className="w-12 h-12 bg-purple-50 text-[#9c27b0] rounded-2xl flex items-center justify-center border border-purple-100 shrink-0">
                         <FolderOpen className="w-6 h-6" />
                       </div>
                       <div>
-                        <span className="text-[10px] font-bold text-slate-400 block">کل پرونده‌های ثبت شده</span>
-                        <p className="text-lg font-black text-slate-800 mt-0.5">{userRequests.length} پرونده</p>
+                        <span className="text-xs font-bold text-slate-500 block">کل پرونده‌ها</span>
+                        <p className="text-lg font-black text-slate-900 mt-0.5">{userRequests.length} پرونده</p>
                       </div>
                     </div>
 
-                    <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-                      <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center border border-amber-100">
+                    <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+                      <div className="w-12 h-12 bg-purple-50 text-purple-700 rounded-2xl flex items-center justify-center border border-purple-100 shrink-0">
                         <Clock className="w-6 h-6" />
                       </div>
                       <div>
-                        <span className="text-[10px] font-bold text-slate-400 block">درخواست‌های در جریان</span>
-                        <p className="text-lg font-black text-slate-800 mt-0.5">{activeRequests.length} مورد</p>
+                        <span className="text-xs font-bold text-slate-500 block">در حال انجام</span>
+                        <p className="text-lg font-black text-slate-900 mt-0.5">{activeRequests.length} مورد</p>
                       </div>
                     </div>
 
-                    <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-                      <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center border border-emerald-100">
+                    <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+                      <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center border border-emerald-100 shrink-0">
                         <CheckCircle2 className="w-6 h-6" />
                       </div>
                       <div>
-                        <span className="text-[10px] font-bold text-slate-400 block">پرونده‌های تکمیل شده</span>
-                        <p className="text-lg font-black text-slate-800 mt-0.5">{completedRequests.length} پرونده</p>
+                        <span className="text-xs font-bold text-slate-500 block">تکمیل شده</span>
+                        <p className="text-lg font-black text-slate-900 mt-0.5">{completedRequests.length} پرونده</p>
+                      </div>
+                    </div>
+
+                  </div>
+
+                  {/* PROMINENT WALLET BANNER IN OVERVIEW */}
+                  <div className="bg-gradient-to-r from-purple-900 via-purple-800 to-[#9c27b0] text-white p-6 sm:p-8 rounded-3xl shadow-lg relative overflow-hidden">
+                    <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+                      <div className="space-y-2">
+                        <div className="inline-flex items-center gap-2 bg-white/10 px-3 py-1 rounded-full text-xs font-bold backdrop-blur-xs border border-white/20">
+                          <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                          <span>کیف پول الکترونیکی هوشمند امیران</span>
+                        </div>
+                        <h3 className="text-xl sm:text-2xl font-black">موجودی قابل استفاده: {formatPrice(walletBalance)}</h3>
+                        <p className="text-xs sm:text-sm text-purple-100 max-w-xl leading-relaxed">
+                          در صورت لغو یا عدم امکان انجام هر پرونده، هزینه پرداختی به‌صورت ۱۰۰٪ خودکار و آنی به این کیف پول بازگردانده می‌شود.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          onClick={() => setActiveMenu('wallet')}
+                          className="px-5 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer shadow-md flex items-center gap-2"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>شارژ آنلاین کیف پول</span>
+                        </button>
+                        <button
+                          onClick={() => setActiveMenu('wallet')}
+                          className="px-4 py-3 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs sm:text-sm font-bold backdrop-blur-xs border border-white/20 transition-all cursor-pointer"
+                        >
+                          ریز تراکنش‌ها
+                        </button>
                       </div>
                     </div>
                   </div>
 
-                  {/* Layout split: profile checklist on left, active requests on right */}
+                  {/* Layout split: active requests on right, checklist on left */}
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
                     
                     {/* Active Requests overview summary */}
-                    <div className="md:col-span-7 bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
-                      <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
-                        <FolderOpen className="w-4.5 h-4.5 text-[#9c27b0]" />
-                        <span>آخرین درخواست‌های در جریان</span>
-                      </h3>
+                    <div className="md:col-span-7 bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
+                      <div className="flex justify-between items-center">
+                        <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                          <FolderOpen className="w-5 h-5 text-[#9c27b0]" />
+                          <span>آخرین پرونده‌های فعال</span>
+                        </h3>
+                        <button
+                          onClick={() => setActiveMenu('cases')}
+                          className="text-xs font-bold text-[#9c27b0] hover:underline cursor-pointer"
+                        >
+                          مشاهده همه
+                        </button>
+                      </div>
                       
                       {activeRequests.length === 0 ? (
-                        <div className="text-center py-10 bg-slate-50 rounded-2xl text-xs text-slate-400 font-semibold">
-                          هیچ پرونده فعالی در جریان نیست. برای ثبت فوری مدارک به کاتالوگ خدمات مراجعه کنید.
+                        <div className="text-center py-10 bg-slate-50 rounded-2xl text-xs sm:text-sm text-slate-500 font-semibold p-4">
+                          هیچ پرونده در جریانی وجود ندارد. برای ثبت درخواست به کاتالوگ خدمات مراجعه کنید.
                         </div>
                       ) : (
                         <div className="space-y-3">
                           {activeRequests.slice(0, 3).map((req) => (
-                            <div key={req.id} className="flex justify-between items-center p-3 bg-slate-50 rounded-2xl border border-slate-100">
+                            <div key={req.id} className="flex justify-between items-center p-3.5 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:border-purple-200 transition-all">
                               <div>
-                                <span className="text-[9px] text-slate-400 font-mono">کد: {req.trackingCode}</span>
-                                <h4 className="text-xs font-black text-slate-800">{getServiceTitle(req.serviceId)}</h4>
+                                <span className="text-xs text-slate-500 font-mono font-bold block">کد رهگیری: {req.trackingCode}</span>
+                                <h4 className="text-xs sm:text-sm font-black text-slate-900 mt-0.5">{getServiceTitle(req.serviceId)}</h4>
                               </div>
                               <div className="flex items-center gap-3">
                                 {getStatusBadge(req.status)}
@@ -390,7 +1018,7 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
                                     setSelectedReq(req);
                                     setActiveMenu('cases');
                                   }}
-                                  className="p-1.5 bg-white hover:bg-purple-50 hover:text-[#9c27b0] rounded-lg border border-slate-100 transition-all cursor-pointer"
+                                  className="p-2 bg-white hover:bg-purple-50 hover:text-[#9c27b0] rounded-xl border border-slate-200 text-slate-600 transition-all cursor-pointer"
                                   title="پیگیری"
                                 >
                                   <Eye className="w-4 h-4" />
@@ -403,143 +1031,444 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
                     </div>
 
                     {/* Verification Checklist card */}
-                    <div className="md:col-span-5 bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
-                      <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
-                        <UserCheck className="w-4.5 h-4.5 text-[#9c27b0]" />
-                        <span>تکمیل حساب کاربری</span>
+                    <div className="md:col-span-5 bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
+                      <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                        <UserCheck className="w-5 h-5 text-[#9c27b0]" />
+                        <span>امنیت و هویت کاربری</span>
                       </h3>
                       
                       {/* Circle progress bar */}
-                      <div className="flex items-center gap-4 pb-2 border-b border-slate-100">
+                      <div className="flex items-center gap-4 pb-3 border-b border-slate-100">
                         <div className="relative w-12 h-12 flex items-center justify-center shrink-0">
                           <div className="absolute inset-0 rounded-full border-4 border-slate-100"></div>
                           <div className="absolute inset-0 rounded-full border-4 border-[#9c27b0] border-t-transparent border-l-transparent"></div>
-                          <span className="text-[10px] font-black text-slate-800">۷۵٪</span>
+                          <span className="text-xs font-black text-slate-900">۱۰۰٪</span>
                         </div>
                         <div>
-                          <p className="text-xs font-black text-slate-800">احراز اصالت هویت</p>
-                          <p className="text-[10px] text-slate-400">کد ملی و شماره موبایل تایید شد.</p>
+                          <p className="text-xs sm:text-sm font-black text-slate-900">احراز هویت کامل</p>
+                          <p className="text-xs text-slate-500 font-medium">کد ملی با تطابق شاهکار تایید گردید.</p>
                         </div>
                       </div>
 
                       {/* Checklist items */}
-                      <div className="space-y-2.5 text-xs font-semibold">
-                        <div className="flex items-center gap-2 text-emerald-600">
-                          <CheckCircle className="w-4 h-4 text-emerald-500" />
-                          <span>تایید شماره همراه از شاهکار</span>
+                      <div className="space-y-3 text-xs sm:text-sm font-semibold">
+                        <div className="flex items-center gap-2.5 text-emerald-700">
+                          <CheckCircle className="w-4.5 h-4.5 text-emerald-500" />
+                          <span>تایید برخط شماره همراه از سامانه شاهکار</span>
                         </div>
-                        <div className="flex items-center gap-2 text-emerald-600">
-                          <CheckCircle className="w-4 h-4 text-emerald-500" />
-                          <span>استعلام ثبت احوال از پایگاه داده</span>
+                        <div className="flex items-center gap-2.5 text-emerald-700">
+                          <CheckCircle className="w-4.5 h-4.5 text-emerald-500" />
+                          <span>استعلام هویت از پایگاه ثبت احوال</span>
                         </div>
-                        <div className="flex items-center gap-2 text-slate-500">
-                          <Clock className="w-4 h-4 text-slate-300" />
-                          <span>ثبت کد پستی معتبر محل سکونت</span>
-                        </div>
-                        <div className="flex items-center gap-2 text-slate-400 line-through">
-                          <Clock className="w-4 h-4 text-slate-300" />
-                          <span>بارگذاری تصویر کارت ملی</span>
+                        <div className="flex items-center gap-2.5 text-emerald-700">
+                          <CheckCircle className="w-4.5 h-4.5 text-emerald-500" />
+                          <span>کیف پول الکترونیکی اختصاصی فعال</span>
                         </div>
                       </div>
                     </div>
 
-                  </div>
-
-                  {/* Consultation / Help Desk Quick Tips */}
-                  <div className="bg-purple-50/50 rounded-3xl border border-purple-100/50 p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-purple-100 text-[#9c27b0] rounded-xl flex items-center justify-center shrink-0">
-                        <UserCheck className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-black text-slate-800">آیا نیاز به راهنمایی در مورد قوانین ثبتی یا مدارک دارید؟</p>
-                        <p className="text-[10px] text-slate-500 mt-0.5">کارشناسان حقوقی و اپراتورهای ارشد پلتفرم امیران در تمام مراحل پیگیری پرونده آماده راهنمایی و پاسخگویی به پیام‌های شما هستند.</p>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => setActiveMenu('cases')}
-                      className="px-4 py-2 bg-[#9c27b0] hover:bg-purple-800 text-white font-bold rounded-xl text-xs transition-all cursor-pointer shadow-md shadow-purple-900/10 shrink-0"
-                    >
-                      مشاهده و پیگیری پرونده‌ها
-                    </button>
                   </div>
 
                 </div>
               )}
 
-              {/* MENU 2: CASES CARTEBLE */}
-              {activeMenu === 'cases' && (
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-                    <div>
-                      <h2 className="text-base font-black text-slate-800">صندوق کارتابل پرونده‌های ثبتی</h2>
-                      <p className="text-xs text-slate-400 mt-0.5">لیست کل پرونده‌های واگذاری شده شما به کارگزاران پلتفرم امیران.</p>
-                    </div>
-                  </div>
+              {/* TAB 2: CASES CARTEBLE */}
+              {activeMenu === 'cases' && (() => {
+                const filteredUserRequests = userRequests.filter(r => {
+                  const sTitle = getServiceTitle(r.serviceId);
+                  const matchSearch = !caseSearchTerm || 
+                    r.trackingCode.toLowerCase().includes(caseSearchTerm.toLowerCase()) ||
+                    sTitle.toLowerCase().includes(caseSearchTerm.toLowerCase());
+                  
+                  if (!matchSearch) return false;
+                  if (caseStatusFilter === 'all') return true;
+                  if (caseStatusFilter === 'cancelled') return r.status === 'cancelled';
+                  if (caseStatusFilter === 'completed') return r.status === 'completed';
+                  if (caseStatusFilter === 'waiting_for_documents') return r.status === 'waiting_for_documents';
+                  if (caseStatusFilter === 'under_review') return ['pending', 'under_review'].includes(r.status);
+                  return true;
+                });
 
-                  {userRequests.length === 0 ? (
-                    <div className="text-center py-16 bg-white rounded-3xl border border-slate-100 space-y-4">
-                      <div className="w-12 h-12 bg-slate-50 text-slate-400 rounded-full flex items-center justify-center mx-auto border border-slate-100">
-                        <FolderOpen className="w-6 h-6" />
+                const countUnderReview = userRequests.filter(r => ['pending', 'under_review'].includes(r.status)).length;
+                const countDocs = userRequests.filter(r => r.status === 'waiting_for_documents').length;
+                const countDone = userRequests.filter(r => r.status === 'completed').length;
+                const countCancelled = userRequests.filter(r => r.status === 'cancelled').length;
+
+                return (
+                  <div className="space-y-6">
+                    {/* Cancellation Success Feedback */}
+                    {cancelFeedback && (
+                      <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-2 animate-fade-in">
+                        <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
+                        <span>{cancelFeedback}</span>
                       </div>
-                      <h3 className="text-sm font-bold text-slate-800">پرونده‌ای ثبت نشده است</h3>
-                      <p className="text-xs text-slate-400">برای برون‌سپاری فرآیند‌های اداری خود، یکی از سرویس‌ها را از کاتالوگ صفحه اصلی آغاز کنید.</p>
+                    )}
+
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-3 border-b border-slate-200">
+                      <div>
+                        <h2 className="text-lg font-black text-slate-900">لیست پرونده‌ها و درخواست‌ها</h2>
+                        <p className="text-xs sm:text-sm text-slate-500 mt-0.5">مشاهده وضعیت و پیگیری کلیه درخواست‌های ثبت‌شده شما در پیشخوان امیران.</p>
+                      </div>
+
+                      {/* Search Input */}
+                      <div className="relative w-full md:w-72">
+                        <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
+                        <input
+                          type="text"
+                          placeholder="جستجوی کد رهگیری یا نام خدمت..."
+                          value={caseSearchTerm}
+                          onChange={(e) => setCaseSearchTerm(e.target.value)}
+                          className="w-full bg-white border border-slate-200 rounded-xl pr-10 pl-8 py-2 text-xs font-bold outline-none focus:border-[#9c27b0] text-slate-900 shadow-2xs"
+                        />
+                        {caseSearchTerm && (
+                          <button
+                            onClick={() => setCaseSearchTerm('')}
+                            className="absolute left-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                      {userRequests.map((req) => (
-                        <div
-                          key={req.id}
-                          className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between h-56 hover:shadow-md transition-all"
+
+                    {/* Filter Tabs */}
+                    <div className="flex flex-wrap gap-2">
+                      {[
+                        { id: 'all', label: 'همه پرونده‌ها', count: userRequests.length },
+                        { id: 'under_review', label: 'در حال بررسی', count: countUnderReview },
+                        { id: 'waiting_for_documents', label: 'نیازمند مدرک', count: countDocs },
+                        { id: 'completed', label: 'تکمیل شده', count: countDone },
+                        { id: 'cancelled', label: 'لغو شده و مسترد', count: countCancelled },
+                      ].map(tab => (
+                        <button
+                          key={tab.id}
+                          onClick={() => setCaseStatusFilter(tab.id as any)}
+                          className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
+                            caseStatusFilter === tab.id
+                              ? 'bg-[#9c27b0] text-white shadow-xs'
+                              : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
+                          }`}
                         >
-                          <div className="space-y-4">
-                            <div className="flex justify-between items-start">
-                              <div>
-                                <span className="text-[9px] text-slate-400 font-mono">کد رهگیری: {req.trackingCode}</span>
-                                <h3 className="text-xs font-black text-slate-800 mt-0.5">{getServiceTitle(req.serviceId)}</h3>
-                              </div>
-                              {getStatusBadge(req.status)}
-                            </div>
-
-                            <div className="flex justify-between text-[11px] text-slate-400 font-semibold">
-                              <span>کل مبلغ پرداختی: <strong>{formatPrice(req.invoice?.amount || 0)}</strong></span>
-                              <span>بروزرسانی: <strong>{req.updated_at}</strong></span>
-                            </div>
-                          </div>
-
-                          <div className="pt-4 border-t border-slate-100 flex justify-between items-center">
-                            <button
-                              onClick={() => setSelectedReq(req)}
-                              className="px-4 py-2 bg-slate-50 hover:bg-purple-50 hover:text-[#9c27b0] text-slate-600 rounded-xl text-xs font-bold border border-slate-100 transition-colors flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Eye className="w-4 h-4" />
-                              <span>بررسی و پیگیری زنده</span>
-                            </button>
-
-                            {req.messages.length > 0 && (
-                              <span className="px-2 py-0.5 rounded bg-purple-50 text-[#9c27b0] text-[10px] font-bold border border-purple-100">
-                                {req.messages.length} پیام فعال
-                              </span>
-                            )}
-                          </div>
-                        </div>
+                          <span>{tab.label}</span>
+                          <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-mono ${
+                            caseStatusFilter === tab.id ? 'bg-purple-800 text-white' : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            {tab.count}
+                          </span>
+                        </button>
                       ))}
                     </div>
+
+                    {filteredUserRequests.length === 0 ? (
+                      <div className="text-center py-16 bg-white rounded-3xl border border-slate-200/80 space-y-4">
+                        <div className="w-14 h-14 bg-slate-50 text-slate-400 rounded-full flex items-center justify-center mx-auto border border-slate-200">
+                          <FolderOpen className="w-7 h-7" />
+                        </div>
+                        <h3 className="text-sm font-black text-slate-900">
+                          {caseSearchTerm || caseStatusFilter !== 'all' ? 'پرونده‌ای با این مشخصات یافت نشد' : 'هنوز پرونده‌ای ثبت نکرده‌اید'}
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-500">
+                          {caseSearchTerm || caseStatusFilter !== 'all' 
+                            ? 'لطفاً فیلترها را پاک کنید یا عبارت جستجو را تغییر دهید.' 
+                            : 'برای شروع کافیست خدمت مورد نظر خود را از صفحه اصلی انتخاب و مدارک را بارگذاری نمایید.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                        {filteredUserRequests.map((req) => {
+                          const isCancellable = ['pending', 'waiting_for_documents', 'under_review'].includes(req.status);
+                          return (
+                            <div
+                              key={req.id}
+                              className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col justify-between hover:border-purple-300 hover:shadow-md transition-all space-y-4"
+                            >
+                              <div className="space-y-3">
+                                <div className="flex justify-between items-start">
+                                  <div>
+                                    <span className="text-xs text-slate-500 font-mono font-bold">کد رهگیری: {req.trackingCode}</span>
+                                    <h3 className="text-sm sm:text-base font-black text-slate-900 mt-1">{getServiceTitle(req.serviceId)}</h3>
+                                  </div>
+                                  {getStatusBadge(req.status)}
+                                </div>
+
+                                <div className="flex justify-between text-xs sm:text-sm text-slate-600 font-semibold bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                                  <span>مبلغ: <strong className="text-slate-900">{formatPrice(req.invoice?.amount || 0)}</strong></span>
+                                  <span>بروزرسانی: <strong className="text-slate-800">{req.updated_at}</strong></span>
+                                </div>
+
+                                {req.status === 'completed' && (
+                                  <div className="space-y-1.5">
+                                    <div className="text-[11px] text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-xl font-bold border border-emerald-200 flex items-center justify-between">
+                                      <div className="flex items-center gap-1.5">
+                                        <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                        <span>سند نهایی رسمی صادر گردید</span>
+                                      </div>
+                                      <span className="font-mono text-[10px] text-emerald-700 font-black">
+                                        {req.finalDocument?.certNumber || 'صادر شده'}
+                                      </span>
+                                    </div>
+
+                                    {req.review ? (
+                                      <div className="text-[11px] text-amber-800 bg-amber-50 px-3 py-1.5 rounded-xl font-bold border border-amber-200 flex items-center justify-between">
+                                        <div className="flex items-center gap-1">
+                                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                                          <span>امتیاز ثبت شده شما:</span>
+                                        </div>
+                                        <span className="font-black text-amber-950">{req.review.rating} از ۵ ستاره</span>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedReq(req)}
+                                        className="w-full text-[11px] text-amber-900 bg-amber-100/70 hover:bg-amber-200/80 px-3 py-1.5 rounded-xl font-black border border-amber-300/80 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                                      >
+                                        <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                                        <span>ثبت نظر و امتیاز پایانی برای این پرونده</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+
+                                {req.status === 'cancelled' && (
+                                  <div className="text-[11px] text-rose-700 bg-rose-50 px-3 py-1.5 rounded-xl font-bold border border-rose-100 flex items-center gap-1.5">
+                                    <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                    <span>لغو شده - مبلغ به کیف پول مسترد شد</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="pt-3 border-t border-slate-100 flex justify-between items-center gap-2">
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    onClick={() => setSelectedReq(req)}
+                                    className="px-4 py-2 bg-purple-50 hover:bg-[#9c27b0] hover:text-white text-[#9c27b0] rounded-xl text-xs sm:text-sm font-black border border-purple-200 transition-all flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <Eye className="w-4 h-4" />
+                                    <span>پیگیری و چت زنده</span>
+                                  </button>
+
+                                  {isCancellable && (
+                                    <button
+                                      onClick={() => setCancelModalReq(req)}
+                                      className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-black border border-rose-200 transition-all flex items-center gap-1 cursor-pointer"
+                                      title="انصراف و استرداد آنی وجه به کیف پول"
+                                    >
+                                      <Ban className="w-3.5 h-3.5" />
+                                      <span>لغو و استرداد</span>
+                                    </button>
+                                  )}
+                                </div>
+
+                                {req.messages.length > 0 && (
+                                  <span className="px-2.5 py-1 rounded-full bg-purple-100 text-purple-900 text-xs font-black">
+                                    {req.messages.length} پیام
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* TAB 3: DEDICATED WALLET TAB */}
+              {activeMenu === 'wallet' && (
+                <div className="space-y-8 animate-fade-in">
+                  
+                  {/* Top Notification if recharged */}
+                  {topupSuccessMessage && (
+                    <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-2 animate-fade-in">
+                      <Check className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <span>{topupSuccessMessage}</span>
+                    </div>
                   )}
+
+                  {/* Main Wallet Balance & Quick Charge Card */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                    
+                    {/* Left: Beautiful Balance Card */}
+                    <div className="lg:col-span-5 bg-gradient-to-br from-purple-950 via-purple-900 to-[#7b1fa2] text-white p-7 rounded-3xl shadow-xl flex flex-col justify-between relative overflow-hidden">
+                      <div className="absolute top-0 right-0 w-64 h-64 bg-purple-600/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>
+                      
+                      <div className="space-y-4 relative z-10">
+                        <div className="flex justify-between items-center">
+                          <span className="text-xs font-bold text-purple-200 uppercase tracking-wider">کیف پول الکترونیکی امیران</span>
+                          <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center backdrop-blur-xs border border-white/20">
+                            <Wallet className="w-5 h-5 text-amber-300" />
+                          </div>
+                        </div>
+
+                        <div>
+                          <span className="text-xs text-purple-200 font-medium block">موجودی فعلی حساب:</span>
+                          <h2 className="text-3xl font-black text-white mt-1 tracking-tight">{formatPrice(walletBalance)}</h2>
+                        </div>
+                      </div>
+
+                      <div className="pt-8 border-t border-white/10 relative z-10 space-y-2 text-xs text-purple-200">
+                        <div className="flex justify-between">
+                          <span>صاحب حساب:</span>
+                          <span className="font-bold text-white">{currentUser.firstName} {currentUser.lastName}</span>
+                        </div>
+                        <div className="flex justify-between font-mono">
+                          <span>شماره شبا مجازی:</span>
+                          <span className="font-bold text-amber-300">IR92-0600-AMIRAN-{currentUser.id}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right: Quick Recharge Form */}
+                    <div className="lg:col-span-7 bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs space-y-5 flex flex-col justify-between">
+                      <div>
+                        <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                          <Plus className="w-5 h-5 text-[#9c27b0]" />
+                          <span>افزایش اعتبار کیف پول (شارژ آنلاین)</span>
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-500 mt-1">یکی از مبالغ پیشنهادی را انتخاب نموده یا مبلغ دلخواه را به تومان وارد کنید:</p>
+                      </div>
+
+                      {/* Fast Choice Chips */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        {[
+                          { val: '100000', label: '۱۰۰,۰۰۰ تومان' },
+                          { val: '200000', label: '۲۰۰,۰۰۰ تومان' },
+                          { val: '500000', label: '۵۰۰,۰۰۰ تومان' },
+                          { val: '1000000', label: '۱,۰۰۰,۰۰۰ تومان' }
+                        ].map((item) => (
+                          <button
+                            key={item.val}
+                            type="button"
+                            onClick={() => setTopupAmount(item.val)}
+                            className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black border transition-all cursor-pointer text-center
+                              ${topupAmount === item.val
+                                ? 'bg-purple-50 border-[#9c27b0] text-[#9c27b0] shadow-xs'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              }
+                            `}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Custom Input */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-black text-slate-600 block">مبلغ دلخواه برای شارژ (تومان):</label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            value={topupAmount}
+                            onChange={(e) => setTopupAmount(e.target.value)}
+                            placeholder="مثال: 300000"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-black text-slate-900 outline-none focus:border-[#9c27b0] pl-16 font-mono"
+                          />
+                          <span className="absolute left-4 top-3 text-xs font-bold text-slate-400">تومان</span>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => handleTopup(Number(topupAmount))}
+                        disabled={isTopupLoading || !topupAmount || Number(topupAmount) <= 0}
+                        className="w-full py-3.5 bg-[#9c27b0] hover:bg-purple-800 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-black shadow-md shadow-purple-900/15 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <CreditCard className="w-4 h-4 text-amber-300" />
+                        <span>اتصال به درگاه زرین‌پال و شارژ {topupAmount ? new Intl.NumberFormat('fa-IR').format(Number(topupAmount)) : 0} تومان</span>
+                      </button>
+                    </div>
+
+                  </div>
+
+                  {/* Guaranteed Refund Rules Box */}
+                  <div className="bg-emerald-50/70 border border-emerald-200 rounded-3xl p-6 flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                      <Shield className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-black text-emerald-900">تضمین ۱۰۰٪ امنیت مالی و بازگشت خودکار وجه</h4>
+                      <p className="text-xs sm:text-sm text-emerald-800 mt-1 leading-relaxed font-medium">
+                        در صورت رد یا لغو هرگونه سفارش به دلیل عدم تطابق مدارک یا انصراف متقاضی، مبلغ پرداخت شده بلادرنگ به کیف پول کاربری شما عودت داده می‌شود و می‌توانید از آن برای سایر خدمات اداری استفاده نمایید.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Transactions Table */}
+                  <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-6 space-y-4">
+                    <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                      <Receipt className="w-5 h-5 text-[#9c27b0]" />
+                      <span>تاریخچه گردش مالی و تراکنش‌ها</span>
+                    </h3>
+
+                    {transactionHistory.length === 0 ? (
+                      <div className="text-center py-10 text-xs sm:text-sm text-slate-500 font-semibold">
+                        تراکنشی ثبت نشده است. پس از ثبت سفارش یا شارژ کیف پول، سوابق در اینجا نمایش می‌یابد.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-right text-xs sm:text-sm">
+                          <thead className="bg-slate-50 text-slate-500 font-black border-b border-slate-200">
+                            <tr>
+                              <th className="p-3.5">نوع تراکنش</th>
+                              <th className="p-3.5">شرح عملیات</th>
+                              <th className="p-3.5">کد پیگیری</th>
+                              <th className="p-3.5">تاریخ و زمان</th>
+                              <th className="p-3.5">مبلغ (تومان)</th>
+                              <th className="p-3.5">وضعیت</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
+                            {transactionHistory.map((tx) => (
+                              <tr key={tx.id} className="hover:bg-slate-50/60">
+                                <td className="p-3.5 flex items-center gap-2">
+                                  {tx.type === 'refund' ? (
+                                    <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                                      <ArrowDownLeft className="w-4 h-4" />
+                                    </span>
+                                  ) : (
+                                    <span className="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center">
+                                      <ArrowUpRight className="w-4 h-4" />
+                                    </span>
+                                  )}
+                                  <span className="font-black text-slate-900">
+                                    {tx.type === 'refund' ? 'بازگشت وجه' : 'پرداخت خدمت'}
+                                  </span>
+                                </td>
+                                <td className="p-3.5">{tx.title}</td>
+                                <td className="p-3.5 font-mono text-xs text-slate-500">{tx.trackingCode}</td>
+                                <td className="p-3.5 text-slate-500 text-xs font-mono">{tx.date}</td>
+                                <td className="p-3.5">
+                                  <span className={`font-black font-mono ${tx.amount > 0 ? 'text-emerald-600' : 'text-slate-800'}`}>
+                                    {tx.amount > 0 ? `+${new Intl.NumberFormat('fa-IR').format(tx.amount)}` : new Intl.NumberFormat('fa-IR').format(Math.abs(tx.amount))}
+                                  </span>
+                                </td>
+                                <td className="p-3.5">
+                                  <span className="px-2.5 py-1 rounded-md text-xs font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    {tx.status}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
                 </div>
               )}
 
-              {/* MENU 4: VAULT FILE ARCHIVE */}
+              {/* TAB 4: VAULT FILE ARCHIVE */}
               {activeMenu === 'vault' && (
-                <div className="space-y-4">
-                  <div className="flex justify-between items-start">
+                <div className="space-y-6">
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                     <div>
-                      <h2 className="text-base font-black text-slate-800">صندوق بایگانی مدارک من</h2>
-                      <p className="text-xs text-slate-400 mt-0.5">کل مدارک هویتی و ثبتی که برای بررسی ارسال کرده‌اید یا خروجی‌های دولتی نهایی.</p>
+                      <h2 className="text-lg font-black text-slate-900">صندوق بایگانی مدارک الکترونیک</h2>
+                      <p className="text-xs sm:text-sm text-slate-500 mt-0.5">مدارک هویتی و ثبتی که برای بررسی ارسال کرده‌اید یا اسناد نهایی صادر شده.</p>
                     </div>
 
                     {/* Upload File trigger */}
-                    <label className="px-4 py-2.5 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-md shadow-purple-900/15">
+                    <label className="px-4 py-2.5 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer flex items-center gap-2 shadow-md shadow-purple-900/15">
                       <Plus className="w-4 h-4" />
                       <span>بارگذاری سند جدید</span>
                       <input
@@ -551,43 +1480,43 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
                     </label>
                   </div>
 
-                  {/* Documents table representation */}
-                  <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+                  {/* Documents table */}
+                  <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
                     <div className="overflow-x-auto">
-                      <table className="w-full text-right text-xs">
-                        <thead className="bg-slate-50 text-slate-400 font-bold border-b border-slate-100">
+                      <table className="w-full text-right text-xs sm:text-sm">
+                        <thead className="bg-slate-50 text-slate-500 font-black border-b border-slate-200">
                           <tr>
                             <th className="p-4">عنوان فایل</th>
-                            <th className="p-4">حجم فایل</th>
-                            <th className="p-4">مربوط به خدمت پرونده</th>
+                            <th className="p-4">حجم</th>
+                            <th className="p-4">مربوط به خدمت</th>
                             <th className="p-4">تاریخ بارگذاری</th>
-                            <th className="p-4">وضعیت اصالت سند</th>
-                            <th className="p-4">عملیات دانلود</th>
+                            <th className="p-4">وضعیت اصالت</th>
+                            <th className="p-4">دریافت فایل</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
                           {vaultFiles.map((f, idx) => (
                             <tr key={f.id || idx} className="hover:bg-slate-50/50">
                               <td className="p-4 flex items-center gap-2.5">
-                                <FileText className="w-4.5 h-4.5 text-slate-400 shrink-0" />
-                                <span className="max-w-[150px] truncate" dir="ltr">{f.name}</span>
+                                <FileText className="w-5 h-5 text-slate-400 shrink-0" />
+                                <span className="max-w-[180px] truncate font-black text-slate-900" dir="ltr">{f.name}</span>
                               </td>
-                              <td className="p-4 font-mono text-slate-500">{f.size}</td>
-                              <td className="p-4">{f.serviceTitle}</td>
-                              <td className="p-4 text-slate-500">{f.uploadedAt}</td>
+                              <td className="p-4 font-mono text-slate-500 text-xs">{f.size}</td>
+                              <td className="p-4 font-bold">{f.serviceTitle}</td>
+                              <td className="p-4 text-slate-500 text-xs">{f.uploadedAt}</td>
                               <td className="p-4">
                                 {f.status === 'approved' ? (
-                                  <span className="text-[10px] font-bold bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded border border-emerald-100">اصالت تایید شده</span>
+                                  <span className="text-xs font-black bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-md border border-emerald-200">تایید شده</span>
                                 ) : (
-                                  <span className="text-[10px] font-bold bg-yellow-50 text-yellow-600 px-2 py-0.5 rounded border border-yellow-100">در حال ارزیابی</span>
+                                  <span className="text-xs font-black bg-amber-50 text-amber-700 px-2.5 py-1 rounded-md border border-amber-200">در حال ارزیابی</span>
                                 )}
                               </td>
                               <td className="p-4">
                                 <button
                                   onClick={() => alert("دانلود فایل با موفقیت شبیه‌سازی شد")}
-                                  className="text-[#9c27b0] hover:text-purple-800 hover:underline flex items-center gap-1 cursor-pointer font-bold"
+                                  className="text-[#9c27b0] hover:text-purple-800 hover:underline flex items-center gap-1 cursor-pointer font-black text-xs sm:text-sm"
                                 >
-                                  <Download className="w-3.5 h-3.5" />
+                                  <Download className="w-4 h-4" />
                                   <span>دانلود</span>
                                 </button>
                               </td>
@@ -600,80 +1529,80 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
                 </div>
               )}
 
-              {/* MENU 5: USER PROFILE */}
+              {/* TAB 5: USER PROFILE */}
               {activeMenu === 'profile' && (
                 <div className="space-y-6">
                   <div>
-                    <h2 className="text-base font-black text-slate-800">اطلاعات کاربری و آدرس محل سکونت</h2>
-                    <p className="text-xs text-slate-400 mt-0.5">این مشخصات هویتی به صورت آنلاین برای صحت‌سنجی تمامی درخواست‌های اداری ثبت شده استفاده می‌شود.</p>
+                    <h2 className="text-lg font-black text-slate-900">مشخصات کاربری و نشانی محل سکونت</h2>
+                    <p className="text-xs sm:text-sm text-slate-500 mt-0.5">این اطلاعات هویتی جهت راستی‌آزمایی مدارک و ارسال اسناد فیزیکی استفاده می‌گردد.</p>
                   </div>
 
-                  <form onSubmit={(e) => { e.preventDefault(); setIsProfileSaved(true); setTimeout(() => setIsProfileSaved(false), 3000); }} className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-6">
+                  <form onSubmit={handleProfileSubmit} className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs space-y-6">
                     {isProfileSaved && (
-                      <div className="bg-emerald-50 border border-emerald-100 text-emerald-700 p-4 rounded-xl text-xs font-bold flex items-center gap-2">
-                        <CheckCircle className="w-4 h-4 text-emerald-500" />
-                        <span>مشخصات کاربری شما با موفقیت ذخیره و در هسته ثبت احوال سنک شد.</span>
+                      <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-2 animate-fade-in">
+                        <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
+                        <span>مشخصات کاربری شما با موفقیت در پایگاه داده ثبت و ذخیره گردید.</span>
                       </div>
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                      <div className="space-y-1.5 text-right">
-                        <label className="text-[10px] font-bold text-slate-400">نام کوچک (فارسی):</label>
+                      <div className="space-y-2 text-right">
+                        <label className="text-xs font-black text-slate-700">نام کوچک (مطابق شناسنامه):</label>
                         <input
                           type="text"
                           value={profileData.firstName}
                           onChange={(e) => setProfileData(prev => ({ ...prev, firstName: e.target.value }))}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#9c27b0] text-slate-800"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900"
                         />
                       </div>
 
-                      <div className="space-y-1.5 text-right">
-                        <label className="text-[10px] font-bold text-slate-400">نام خانوادگی (فارسی):</label>
+                      <div className="space-y-2 text-right">
+                        <label className="text-xs font-black text-slate-700">نام خانوادگی (مطابق شناسنامه):</label>
                         <input
                           type="text"
                           value={profileData.lastName}
                           onChange={(e) => setProfileData(prev => ({ ...prev, lastName: e.target.value }))}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#9c27b0] text-slate-800"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900"
                         />
                       </div>
 
-                      <div className="space-y-1.5 text-right">
-                        <label className="text-[10px] font-bold text-slate-400">شماره ملی ده رقمی:</label>
+                      <div className="space-y-2 text-right">
+                        <label className="text-xs font-black text-slate-700">شماره ملی ده رقمی:</label>
                         <input
                           type="text"
                           value={profileData.nationalId}
                           onChange={(e) => setProfileData(prev => ({ ...prev, nationalId: e.target.value }))}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#9c27b0] text-slate-800 font-mono"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 font-mono"
                         />
                       </div>
 
-                      <div className="space-y-1.5 text-right">
-                        <label className="text-[10px] font-bold text-slate-400">تلفن همراه فعال (با تطابق کد ملی):</label>
+                      <div className="space-y-2 text-right">
+                        <label className="text-xs font-black text-slate-700">تلفن همراه فعال (با تطابق شاهکار):</label>
                         <input
                           type="text"
                           value={profileData.mobile}
                           onChange={(e) => setProfileData(prev => ({ ...prev, mobile: e.target.value }))}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#9c27b0] text-slate-800 font-mono"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 font-mono"
                         />
                       </div>
 
-                      <div className="space-y-1.5 text-right sm:col-span-2">
-                        <label className="text-[10px] font-bold text-slate-400">کد پستی ده رقمی محل سکونت:</label>
+                      <div className="space-y-2 text-right sm:col-span-2">
+                        <label className="text-xs font-black text-slate-700">کد پستی ده رقمی محل سکونت:</label>
                         <input
                           type="text"
                           value={profileData.postalCode}
                           onChange={(e) => setProfileData(prev => ({ ...prev, postalCode: e.target.value }))}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#9c27b0] text-slate-800 font-mono"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 font-mono"
                         />
                       </div>
 
-                      <div className="space-y-1.5 text-right sm:col-span-2">
-                        <label className="text-[10px] font-bold text-slate-400">نشانی پستی دقیق محل دریافت مدارک فیزیکی:</label>
+                      <div className="space-y-2 text-right sm:col-span-2">
+                        <label className="text-xs font-black text-slate-700">نشانی دقیق پستی محل دریافت مدارک:</label>
                         <textarea
                           rows={3}
                           value={profileData.address}
                           onChange={(e) => setProfileData(prev => ({ ...prev, address: e.target.value }))}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none focus:border-[#9c27b0] text-slate-800 leading-relaxed"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 leading-relaxed"
                         />
                       </div>
                     </div>
@@ -681,9 +1610,17 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
                     <div className="pt-4 border-t border-slate-100 flex justify-end">
                       <button
                         type="submit"
-                        className="px-6 py-3 bg-[#9c27b0] hover:bg-purple-800 text-white font-bold rounded-xl text-xs transition-all cursor-pointer shadow-md shadow-purple-900/15"
+                        disabled={isProfileSaving}
+                        className="px-6 py-3.5 bg-[#9c27b0] hover:bg-purple-800 text-white font-black rounded-xl text-xs sm:text-sm transition-all cursor-pointer shadow-md shadow-purple-900/15 flex items-center gap-2"
                       >
-                        ذخیره و ثبت در سامانه کارگزاری
+                        {isProfileSaving ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            <span>در حال ذخیره...</span>
+                          </>
+                        ) : (
+                          <span>ذخیره و اعتبارسنجی مشخصات</span>
+                        )}
                       </button>
                     </div>
                   </form>
@@ -696,6 +1633,119 @@ export default function DashboardUser({ currentUser, requests, services, onSendM
         </div>
 
       </div>
+
+      {/* Request Cancellation & Refund Confirmation Modal */}
+      {cancelModalReq && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-100 space-y-5 text-right rtl-dir">
+            <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+
+            <div className="text-center space-y-2">
+              <h3 className="text-base font-black text-slate-900">تایید انصراف از پرونده</h3>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                آیا از انصراف و لغو پرونده <span className="font-bold text-slate-800">{getServiceTitle(cancelModalReq.serviceId)}</span> با کد رهگیری <span className="font-mono text-purple-700 font-bold">{cancelModalReq.trackingCode}</span> اطمینان دارید؟
+              </p>
+            </div>
+
+            <div className="bg-amber-50/70 border border-amber-200/80 p-4 rounded-2xl space-y-2 text-xs text-amber-900">
+              <div className="flex justify-between items-center font-bold">
+                <span>مبلغ استرداد به کیف پول شما:</span>
+                <span className="font-black text-sm text-emerald-700 font-mono">
+                  {formatPrice(cancelModalReq.invoice?.amount || 0)}
+                </span>
+              </div>
+              <p className="text-[11px] text-amber-800 leading-relaxed font-medium">
+                مبلغ ۱۰۰٪ بدون کسر جریمه به موجودی کیف پول شما واریز خواهد شد و می‌توانید برای خدمات اداری دیگر استفاده فرمایید.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isCancelling}
+                onClick={() => setCancelModalReq(null)}
+                className="py-3 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
+              >
+                انصراف و ادامه کار
+              </button>
+              <button
+                type="button"
+                disabled={isCancelling}
+                onClick={handleConfirmCancel}
+                className="py-3 px-4 bg-rose-600 hover:bg-rose-700 text-white font-black text-xs rounded-xl shadow-md shadow-rose-900/15 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {isCancelling ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>در حال استرداد...</span>
+                  </>
+                ) : (
+                  <span>تایید لغو و استرداد وجه</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ZarinPal Wallet Top-up Modal Gateway */}
+      {activeZarinpalTopup && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+          <div className="w-full max-w-4xl">
+            <PaymentGateway
+              amount={activeZarinpalTopup.amount}
+              trackingCode={`WAL-${currentUser.id.slice(-6).toUpperCase()}`}
+              serviceTitle="شارژ آنلاین کیف پول - پیشخوان خدمات الکترونیک امیران"
+              userPhone={currentUser.phoneNumber}
+              type="wallet"
+              onSuccess={(receipt?: PaymentGatewayReceipt) => {
+                const added = activeZarinpalTopup.amount;
+                setActiveZarinpalTopup(null);
+                const updatedBalance = walletBalance + added;
+                setWalletBalance(updatedBalance);
+                if (onUserUpdate) {
+                  onUserUpdate({ ...currentUser, walletBalance: updatedBalance });
+                }
+                setTopupSuccessMessage(`مبلغ ${new Intl.NumberFormat('fa-IR').format(added)} تومان با موفقیت از طریق درگاه زرین‌پال شارژ شد. (شماره ارجاع: ${receipt?.refId || 'تایید شده'})`);
+                setTimeout(() => setTopupSuccessMessage(null), 5000);
+                onRefreshRequests();
+              }}
+              onCancel={() => setActiveZarinpalTopup(null)}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* ZarinPal Pending Request Payment Modal Gateway */}
+      {payingRequestZarinpal && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+          <div className="w-full max-w-4xl">
+            <PaymentGateway
+              amount={payingRequestZarinpal.invoice?.amount || 0}
+              trackingCode={payingRequestZarinpal.trackingCode}
+              serviceTitle={services.find(s => s.id === payingRequestZarinpal.serviceId)?.title || 'خدمت اداری'}
+              requestId={payingRequestZarinpal.id}
+              userPhone={currentUser.phoneNumber}
+              type="request"
+              onSuccess={(receipt?: PaymentGatewayReceipt) => {
+                setPayingRequestZarinpal(null);
+                onRefreshRequests();
+                if (selectedReq && selectedReq.id === payingRequestZarinpal.id) {
+                  setSelectedReq({
+                    ...selectedReq,
+                    status: 'under_review',
+                    paymentTrackingCode: receipt?.refId,
+                    invoice: selectedReq.invoice ? { ...selectedReq.invoice, status: 'paid', paid_at: receipt?.timestamp } : undefined,
+                  });
+                }
+              }}
+              onCancel={() => setPayingRequestZarinpal(null)}
+            />
+          </div>
+        </div>
+      )}
 
     </div>
   );

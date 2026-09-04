@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Codebuff local state
+.freebuff/
+
+# Unused builder scaffolding containing an API key
+firebase-applet-config.json

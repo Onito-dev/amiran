@@ -423,7 +423,7 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
               <div className="flex justify-between items-center pb-4 border-b border-slate-100">
                 <div>
                   <h3 className="text-xs font-bold text-slate-800">مدیریت مستقیم خدمات و الگوهای فرم</h3>
-                  <p className="text-[11px] text-slate-400 mt-1">تغییر تعرفه قیمتی، افزودن مدارک اجباری و ویرایش فیلدهای جادوگر کاتالوگ امیران.</p>
+                  <p className="text-[11px] text-slate-400 mt-1">تغییر تعرفه قیمتی، افزودن مدارک اجباری و ویرایش فیلدهای فرم الکترونیکی کاتالوگ امیران.</p>
                 </div>
                 <button
                   onClick={handleOpenAdd}

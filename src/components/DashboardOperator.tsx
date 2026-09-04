@@ -1,7 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ServiceRequest, Service, Message, UploadedFile, User } from '../types.js';
 import ChatBox from './ChatBox.js';
-import { Eye, ArrowRight, ClipboardList, CheckCircle2, ShieldAlert, FolderOpen, Send, Upload, FileText, Check, X, CheckSquare, MessageSquare } from 'lucide-react';
+import { 
+  Eye, ArrowRight, ClipboardList, CheckCircle2, ShieldAlert, FolderOpen, 
+  Send, Upload, FileText, Check, X, CheckSquare, MessageSquare, Search, 
+  Star, Award, ThumbsUp, AlertTriangle, Clock, Filter, UserCheck, 
+  Download, RefreshCw, Sparkles, Building, ChevronRight, MessageCircle
+} from 'lucide-react';
 import { formatPrice } from '../utils/jalali.js';
 
 interface DashboardOperatorProps {
@@ -10,37 +15,124 @@ interface DashboardOperatorProps {
   currentUser: User;
   onUpdateStatus: (
     requestId: string,
-    payload: { status?: string; messageText?: string; documentApprovals?: Record<string, { status: 'approved' | 'rejected'; feedback?: string }>; resultFile?: { name: string; url: string; fileType: string; size: string } }
+    payload: { 
+      status?: string; 
+      operatorId?: string;
+      messageText?: string; 
+      documentApprovals?: Record<string, { status: 'approved' | 'rejected'; feedback?: string }>; 
+      resultFile?: { 
+        name: string; 
+        url: string; 
+        fileType: string; 
+        size: string;
+        certNumber?: string;
+        documentType?: string;
+      } 
+    }
   ) => void;
   onSendMessage: (requestId: string, content: string, attachmentName?: string, attachmentUrl?: string) => void;
 }
 
+const COMMON_REJECTION_REASONS = [
+  "تصویر ارسالی تار یا ناخوانا است",
+  "تاریخ اعتبار مدرک هویتی منقضی شده است",
+  "صفحات تکمیلی سند بارگذاری نشده است",
+  "امضا یا مهر مدرک با اطلاعات متقاضی مغایرت دارد",
+  "فایل اسکن شده دارای برش‌خوردگی حاشیه است"
+];
+
+const FINAL_DOC_TYPES = [
+  "گواهی رسمی با مهر دیجیتال پیشخوان",
+  "برگه استعلام رسمی ثبتی و هویتی",
+  "اساسنامه و آگهی روزنامه رسمی",
+  "پروانه و کارت بازرگانی / سجام",
+  "سند تاییدیه کد پستی و اماکن"
+];
+
 export default function DashboardOperator({ requests, services, currentUser, onUpdateStatus, onSendMessage }: DashboardOperatorProps) {
   const [selectedReq, setSelectedReq] = useState<ServiceRequest | null>(null);
-  const [activeTab, setActiveTab] = useState<'pending' | 'processing' | 'completed'>('pending');
+  const [activeMainTab, setActiveMainTab] = useState<'cases' | 'reviews'>('cases');
+  const [activeStatusTab, setActiveStatusTab] = useState<'all' | 'pending' | 'processing' | 'completed'>('pending');
+  const [viewScope, setViewScope] = useState<'assigned' | 'my_orders' | 'all'>('assigned');
   
+  // Search and Filter State
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedServiceId, setSelectedServiceId] = useState<string>('all');
+
   // Status changes options
   const [nextStatus, setNextStatus] = useState('');
   const [operatorMsg, setOperatorMsg] = useState('');
   const [feedbackList, setFeedbackList] = useState<Record<string, { status: 'approved' | 'rejected'; feedback?: string }>>({});
   
-  // File results attachment
+  // File results attachment & Final Document Generation
   const [resultFileName, setResultFileName] = useState('');
-  const [isUploadingResult, setIsUploadingResult] = useState(false);
+  const [resultCertNumber, setResultCertNumber] = useState('');
+  const [resultDocType, setResultDocType] = useState(FINAL_DOC_TYPES[0]);
+  const [isApplying, setIsApplying] = useState(false);
+
+  // Sync selectedReq when requests list is updated (e.g. chat message sent or received)
+  useEffect(() => {
+    if (selectedReq) {
+      const updated = requests.find((r) => r.id === selectedReq.id);
+      if (updated) {
+        setSelectedReq(updated);
+      }
+    }
+  }, [requests]);
 
   const getServiceTitle = (id: string) => {
     return services.find((s) => s.id === id)?.title || "خدمت عمومی";
   };
 
-  // Filter requests assigned to this operator
-  const assignedRequests = requests.filter((r) => r.operatorId === currentUser.id);
+  // Calculate Operator Performance & Reviews Statistics
+  const { avgRating, totalReviews, reviewedRequests } = useMemo(() => {
+    const withReviews = requests.filter(r => r.review && r.review.rating > 0);
+    const count = withReviews.length;
+    if (count === 0) return { avgRating: 4.9, totalReviews: 0, reviewedRequests: [] };
+    const sum = withReviews.reduce((acc, curr) => acc + (curr.review?.rating || 5), 0);
+    const avg = Number((sum / count).toFixed(1));
+    return { avgRating: avg, totalReviews: count, reviewedRequests: withReviews };
+  }, [requests]);
 
-  const filteredRequests = assignedRequests.filter((r) => {
-    if (activeTab === 'pending') return r.status === 'under_review' || r.status === 'waiting_for_documents';
-    if (activeTab === 'processing') return r.status === 'in_progress';
-    if (activeTab === 'completed') return r.status === 'completed';
-    return true;
-  });
+  // Filter requests based on scope, search, and service
+  const filteredRequests = useMemo(() => {
+    return requests.filter((r) => {
+      // Scope Filter
+      if (viewScope === 'my_orders') {
+        const isMyOrder = r.customerId === currentUser.id || r.customerPhone === currentUser.phoneNumber;
+        if (!isMyOrder) return false;
+      } else if (viewScope === 'assigned') {
+        const isAssignedToMe = r.operatorId === currentUser.id || (!r.operatorId && ['pending', 'under_review'].includes(r.status));
+        if (!isAssignedToMe) return false;
+      }
+
+      // Status Tab Filter
+      if (activeStatusTab === 'pending') {
+        if (!['under_review', 'waiting_for_documents', 'pending'].includes(r.status)) return false;
+      } else if (activeStatusTab === 'processing') {
+        if (r.status !== 'in_progress') return false;
+      } else if (activeStatusTab === 'completed') {
+        if (r.status !== 'completed') return false;
+      }
+
+      // Service Category Filter
+      if (selectedServiceId !== 'all' && r.serviceId !== selectedServiceId) {
+        return false;
+      }
+
+      // Text Search Filter
+      if (searchTerm.trim()) {
+        const term = searchTerm.toLowerCase();
+        const matchesCode = r.trackingCode.toLowerCase().includes(term);
+        const matchesName = r.customerName.toLowerCase().includes(term);
+        const matchesPhone = r.customerPhone.includes(term);
+        const matchesService = getServiceTitle(r.serviceId).toLowerCase().includes(term);
+        if (!matchesCode && !matchesName && !matchesPhone && !matchesService) return false;
+      }
+
+      return true;
+    });
+  }, [requests, viewScope, activeStatusTab, selectedServiceId, searchTerm, currentUser]);
 
   const handleDocumentAction = (docId: string, status: 'approved' | 'rejected', feedback?: string) => {
     setFeedbackList((prev) => ({
@@ -56,263 +148,654 @@ export default function DashboardOperator({ requests, services, currentUser, onU
     }));
   };
 
-  const handleApplyChanges = () => {
+  const handleApplyChanges = async () => {
     if (!selectedReq) return;
+    setIsApplying(true);
     
     let resultPayload: any = {};
     if (nextStatus) resultPayload.status = nextStatus;
     if (operatorMsg) resultPayload.messageText = operatorMsg;
     if (Object.keys(feedbackList).length > 0) resultPayload.documentApprovals = feedbackList;
     
-    if (resultFileName) {
+    // Always assign to current operator if not already assigned
+    resultPayload.operatorId = currentUser.id;
+
+    if (resultFileName || nextStatus === 'completed') {
+      const generatedCert = resultCertNumber || `AMR-${Math.floor(100000 + Math.random() * 900000)}`;
       resultPayload.resultFile = {
-        name: resultFileName,
-        url: `/uploads/${resultFileName}`,
+        name: resultFileName || `سند_نهایی_${selectedReq.trackingCode}.pdf`,
+        url: `/uploads/${resultFileName || 'final_document_sample.pdf'}`,
         fileType: "application/pdf",
-        size: "1.5 MB"
+        size: "1.8 MB",
+        certNumber: generatedCert,
+        documentType: resultDocType
       };
     }
 
-    onUpdateStatus(selectedReq.id, resultPayload);
-    alert("تغییرات با موفقیت اعمال و کارنامه ثبت گردید.");
-    
-    // Refresh local selectedReq state
-    const updated = requests.find(r => r.id === selectedReq.id);
-    if (updated) {
-      setSelectedReq(updated);
-    } else {
-      setSelectedReq(null);
+    try {
+      await onUpdateStatus(selectedReq.id, resultPayload);
+      
+      // Reset local fields
+      setNextStatus('');
+      setOperatorMsg('');
+      setResultFileName('');
+      setResultCertNumber('');
+      setFeedbackList({});
+    } finally {
+      setIsApplying(false);
     }
+  };
 
-    // Reset fields
-    setNextStatus('');
-    setOperatorMsg('');
-    setResultFileName('');
-    setFeedbackList({});
+  // Quick Take Ownership
+  const handleAssignToMe = () => {
+    if (!selectedReq) return;
+    onUpdateStatus(selectedReq.id, {
+      operatorId: currentUser.id,
+      status: 'in_progress',
+      messageText: `پرونده توسط کارشناس ${currentUser.firstName} ${currentUser.lastName} در دست اقدام و پیگیری تخصصی قرار گرفت.`
+    });
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 rtl-dir text-right animate-fade-in">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 rtl-dir text-right animate-fade-in font-sans">
       
+      {/* TOP HEADER: OPERATOR PROFILE & CSAT STATS */}
+      <div className="bg-gradient-to-r from-slate-900 via-purple-950 to-slate-900 text-white p-6 sm:p-8 rounded-3xl shadow-xl mb-8 border border-purple-900/30">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-purple-600/30 border border-purple-400/40 flex items-center justify-center text-purple-300 shadow-inner">
+              <Award className="w-8 h-8" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-black">{currentUser.firstName} {currentUser.lastName}</h1>
+                <span className="px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[11px] font-bold border border-purple-400/20">
+                  کارشناس رسمی سامانه
+                </span>
+              </div>
+              <p className="text-xs text-purple-200/80 mt-1">
+                میز کار پیگیری امور اداری، راستی‌آزمایی مدارک هویتی، و صدور اسناد نهایی پیشخوان امیران
+              </p>
+            </div>
+          </div>
+
+          {/* Quick CSAT & KPI Badges */}
+          <div className="grid grid-cols-3 gap-3 sm:gap-4 text-center">
+            <div className="bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/15">
+              <div className="flex items-center justify-center gap-1 text-amber-300 mb-0.5">
+                <Star className="w-4 h-4 fill-amber-300" />
+                <span className="text-base font-black">{avgRating}</span>
+              </div>
+              <span className="text-[11px] text-purple-200 block">رضایت مراجعین</span>
+            </div>
+
+            <div className="bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/15">
+              <span className="text-base font-black text-emerald-300 block mb-0.5">
+                {requests.filter(r => r.status === 'completed').length}
+              </span>
+              <span className="text-[11px] text-purple-200 block">پرونده‌های مختومه</span>
+            </div>
+
+            <div className="bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/15">
+              <span className="text-base font-black text-cyan-300 block mb-0.5">
+                {requests.filter(r => ['under_review', 'waiting_for_documents', 'in_progress'].includes(r.status)).length}
+              </span>
+              <span className="text-[11px] text-purple-200 block">پرونده فعال</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* NAVIGATION TABS: CASES vs REVIEWS */}
+      <div className="flex border-b border-slate-200 mb-6 gap-6">
+        <button
+          onClick={() => { setActiveMainTab('cases'); setSelectedReq(null); }}
+          className={`pb-3 text-sm font-black transition-all flex items-center gap-2 cursor-pointer border-b-2 ${
+            activeMainTab === 'cases'
+              ? 'border-[#9c27b0] text-[#9c27b0]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <FolderOpen className="w-4 h-4" />
+          <span>کارتابل پرونده‌های ارجاعی</span>
+          <span className="bg-purple-100 text-purple-900 text-xs px-2 py-0.5 rounded-full font-mono font-bold">
+            {filteredRequests.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => { setActiveMainTab('reviews'); setSelectedReq(null); }}
+          className={`pb-3 text-sm font-black transition-all flex items-center gap-2 cursor-pointer border-b-2 ${
+            activeMainTab === 'reviews'
+              ? 'border-[#9c27b0] text-[#9c27b0]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
+          <span>نظرات و امتیازهای متقاضیان</span>
+          {totalReviews > 0 && (
+            <span className="bg-amber-100 text-amber-900 text-xs px-2 py-0.5 rounded-full font-mono font-bold">
+              {totalReviews} نظر
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* DETAIL VIEW FOR A SELECTED CASE */}
       {selectedReq ? (
         <div className="space-y-6">
-          <button
-            onClick={() => setSelectedReq(null)}
-            className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-[#9c27b0] font-bold transition-colors"
-          >
-            <ArrowRight className="w-4 h-4" />
-            <span>بازگشت به کارتابل کارهای ارجاعی</span>
-          </button>
+          <div className="flex justify-between items-center bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+            <button
+              onClick={() => setSelectedReq(null)}
+              className="inline-flex items-center gap-2 text-xs text-slate-600 hover:text-[#9c27b0] font-bold transition-colors cursor-pointer"
+            >
+              <ArrowRight className="w-4 h-4" />
+              <span>بازگشت به فهرست پرونده‌ها</span>
+            </button>
+
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-400 font-mono">کد رهگیری: {selectedReq.trackingCode}</span>
+              {!selectedReq.operatorId && (
+                <button
+                  type="button"
+                  onClick={handleAssignToMe}
+                  className="px-3 py-1.5 bg-purple-100 hover:bg-[#9c27b0] hover:text-white text-[#9c27b0] rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>پذیرش و ارجاع پرونده به من</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Customer Rating Box if reviewed */}
+          {selectedReq.review && (
+            <div className="bg-gradient-to-r from-amber-50 to-orange-50 p-5 rounded-3xl border border-amber-200 text-amber-950 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-0.5 text-amber-500">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Star
+                        key={star}
+                        className={`w-4 h-4 ${star <= (selectedReq.review?.rating || 0) ? 'fill-amber-400 text-amber-400' : 'text-slate-300'}`}
+                      />
+                    ))}
+                  </div>
+                  <span className="text-xs font-black text-amber-900">
+                    امتیاز متقاضی ({selectedReq.review.rating} از ۵)
+                  </span>
+                  <span className="text-[11px] text-amber-700 font-mono">ثبت در {selectedReq.review.created_at}</span>
+                </div>
+                {selectedReq.review.reviewText && (
+                  <p className="text-xs text-amber-900 font-bold leading-relaxed">
+                    «{selectedReq.review.reviewText}»
+                  </p>
+                )}
+              </div>
+              <div className="flex gap-2 text-xs font-bold text-amber-800 bg-white/80 px-3 py-1.5 rounded-xl border border-amber-200">
+                <span>سرعت: {selectedReq.review.speedRating || 5}/۵</span>
+                <span>•</span>
+                <span>دقت: {selectedReq.review.accuracyRating || 5}/۵</span>
+              </div>
+            </div>
+          )}
 
           {/* Operator Detail Layout */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             
-            {/* Left Column: Review forms & documents */}
+            {/* Left Column: Review forms, documents & final certificate */}
             <div className="lg:col-span-7 space-y-6">
               
               {/* Header card info */}
-              <div className="sleek-card p-6 space-y-4">
-                <span className="text-[10px] text-slate-400 font-mono">درخواست شماره: {selectedReq.trackingCode}</span>
-                <h2 className="text-base font-bold text-slate-900 leading-tight">{getServiceTitle(selectedReq.serviceId)}</h2>
+              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <span className="text-xs text-slate-400 font-mono font-bold block mb-1">
+                      شناسه سامانه: {selectedReq.id}
+                    </span>
+                    <h2 className="text-lg font-black text-slate-900">{getServiceTitle(selectedReq.serviceId)}</h2>
+                  </div>
+                  <span className="px-3 py-1 rounded-full text-xs font-black bg-purple-100 text-purple-900 border border-purple-200">
+                    {selectedReq.status === 'under_review' ? 'در انتظار بررسی مدارک' :
+                     selectedReq.status === 'waiting_for_documents' ? 'نیازمند اصلاح مدرک' :
+                     selectedReq.status === 'in_progress' ? 'در حال انجام اداری' :
+                     selectedReq.status === 'completed' ? 'تکمیل و صادر شده' : selectedReq.status}
+                  </span>
+                </div>
                 
-                <div className="grid grid-cols-2 gap-4 text-xs text-slate-500 bg-slate-50/60 p-4 rounded-xl border border-slate-100">
-                  <div>متقاضی: <strong className="text-slate-700">{selectedReq.customerName}</strong></div>
-                  <div>شماره همراه: <strong className="text-slate-700 font-mono">{selectedReq.customerPhone}</strong></div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-slate-50 p-4 rounded-2xl border border-slate-100 font-semibold">
+                  <div>
+                    <span className="text-slate-400 block mb-1">نام متقاضی:</span>
+                    <strong className="text-slate-800 font-black">{selectedReq.customerName}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block mb-1">شماره تماس مستقیم:</span>
+                    <strong className="text-slate-800 font-mono">{selectedReq.customerPhone}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block mb-1">هزینه تسویه شده:</span>
+                    <strong className="text-emerald-700 font-black">{formatPrice(selectedReq.invoice?.amount || 0)}</strong>
+                  </div>
                 </div>
               </div>
 
-              {/* Submitted Information Table */}
-              <div className="sleek-card p-6 space-y-4">
-                <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                  <ClipboardList className="w-4.5 h-4.5 text-[#9c27b0]" />
-                  <span>اطلاعات تکمیلی فرم</span>
-                </h3>
-                <div className="border border-slate-100 rounded-xl overflow-hidden text-xs">
-                  {Object.entries(selectedReq.formData).map(([key, value]) => (
-                    <div key={key} className="grid grid-cols-12 border-b border-slate-100 last:border-b-0">
-                      <div className="col-span-4 bg-slate-50/50 p-3 font-semibold text-slate-500 border-l border-slate-100">{key}</div>
-                      <div className="col-span-8 p-3 text-slate-800 font-medium" dir="ltr">{value}</div>
+              {/* Final Result Issued Document Card (If already completed or generated) */}
+              {selectedReq.finalDocument && (
+                <div className="bg-gradient-to-r from-emerald-500 to-teal-600 text-white p-6 rounded-3xl shadow-md space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center">
+                        <Award className="w-6 h-6 text-white" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-black">سند نهایی صادر شده برای متقاضی</h3>
+                        <p className="text-xs text-emerald-100 mt-0.5">شماره ثبت رسمی: {selectedReq.finalDocument.certNumber}</p>
+                      </div>
                     </div>
-                  ))}
+                    <span className="text-[11px] bg-white/20 px-2.5 py-1 rounded-lg font-bold">
+                      {selectedReq.finalDocument.documentType}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between items-center pt-3 border-t border-white/20 text-xs">
+                    <span className="font-mono text-emerald-100">فایل: {selectedReq.finalDocument.name} ({selectedReq.finalDocument.size})</span>
+                    <a
+                      href="#"
+                      onClick={(e) => { e.preventDefault(); alert("دانلود نسخه دیجیتال سند نهایی با مهر امنیتی شبیه‌سازی شد."); }}
+                      className="px-3.5 py-1.5 bg-white text-emerald-900 rounded-xl font-black text-xs hover:bg-emerald-50 transition-all flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>دانلود پیش‌نمایش سند</span>
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              {/* Submitted Information Table */}
+              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+                <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
+                  <ClipboardList className="w-4.5 h-4.5 text-[#9c27b0]" />
+                  <span>اطلاعات تکمیلی ثبت شده توسط متقاضی</span>
+                </h3>
+                <div className="border border-slate-100 rounded-2xl overflow-hidden text-xs">
+                  {Object.entries(selectedReq.formData)
+                    .filter(([k]) => !k.startsWith('_'))
+                    .map(([key, value]) => (
+                      <div key={key} className="grid grid-cols-12 border-b border-slate-100 last:border-b-0">
+                        <div className="col-span-4 bg-slate-50/70 p-3 font-bold text-slate-500 border-l border-slate-100">{key}</div>
+                        <div className="col-span-8 p-3 text-slate-800 font-semibold" dir="auto">{value}</div>
+                      </div>
+                    ))}
                 </div>
               </div>
 
               {/* Review & Approve documents list */}
-              <div className="sleek-card p-6 space-y-4">
-                <h3 className="text-xs font-bold text-slate-800">بررسی و اصالت‌سنجی مدارک متقاضی</h3>
-                <p className="text-xs text-slate-400">تک تک مدارک را تایید کنید یا در صورت نقص رد کرده و توضیحات (مانند «تار بودن تصویر») ثبت نمایید:</p>
+              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+                <div className="flex justify-between items-center">
+                  <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
+                    <FileText className="w-4.5 h-4.5 text-[#9c27b0]" />
+                    <span>بررسی اصالت و تایید مدارک بارگذاری شده ({selectedReq.documents.length} مدرک)</span>
+                  </h3>
+                </div>
 
                 <div className="space-y-4">
-                  {selectedReq.documents.map((doc) => (
-                    <div key={doc.id} className="p-4 bg-slate-50/50 border border-slate-100 rounded-xl space-y-3">
-                      <div className="flex justify-between items-center text-xs">
-                        <div className="flex items-center gap-2">
-                          <FileText className="w-4 h-4 text-slate-400" />
-                          <span className="font-bold text-slate-700 max-w-[200px] truncate" dir="ltr">{doc.name}</span>
-                          <span className="text-[10px] text-slate-400">({doc.size})</span>
+                  {selectedReq.documents.map((doc) => {
+                    const currentStatus = feedbackList[doc.id]?.status || doc.status;
+                    return (
+                      <div key={doc.id} className="p-4 bg-slate-50/70 border border-slate-200 rounded-2xl space-y-3">
+                        <div className="flex justify-between items-center text-xs">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-lg bg-purple-50 text-[#9c27b0] flex items-center justify-center border border-purple-100">
+                              <FileText className="w-4 h-4" />
+                            </div>
+                            <div>
+                              <span className="font-bold text-slate-800 block">{doc.name}</span>
+                              <span className="text-[10px] text-slate-400 font-mono">حجم: {doc.size}</span>
+                            </div>
+                          </div>
+                          
+                          <a
+                            href="#"
+                            onClick={(e) => { e.preventDefault(); alert(`نمایش سند ${doc.name} با فرمت امن باز شد.`); }}
+                            className="text-xs text-[#9c27b0] hover:underline font-black bg-purple-50 px-3 py-1.5 rounded-xl border border-purple-200"
+                          >
+                            مشاهده کیفیت کامل
+                          </a>
                         </div>
-                        <a
-                          href="#"
-                          onClick={(e) => { e.preventDefault(); alert("دانلود با پروتکل امن شبیه‌سازی شد"); }}
-                          className="text-xs text-[#9c27b0] hover:underline font-bold"
-                        >
-                          مشاهده سند بزرگ
-                        </a>
-                      </div>
 
-                      {/* Approval Buttons */}
-                      <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-100/60">
-                        <button
-                          type="button"
-                          onClick={() => handleDocumentAction(doc.id, 'approved')}
-                          className={`px-3 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all
-                            ${(feedbackList[doc.id]?.status === 'approved' || doc.status === 'approved')
-                              ? 'bg-emerald-600 text-white shadow-sm' 
-                              : 'bg-white text-gray-500 border border-gray-200/80 hover:bg-emerald-50 hover:text-emerald-600'
-                            }
-                          `}
-                        >
-                          <Check className="w-3 h-3" />
-                          <span>تایید مدرک</span>
-                        </button>
+                        {/* Approval Buttons */}
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/60">
+                          <button
+                            type="button"
+                            onClick={() => handleDocumentAction(doc.id, 'approved')}
+                            className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+                              currentStatus === 'approved'
+                                ? 'bg-emerald-600 text-white shadow-xs' 
+                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-emerald-50 hover:text-emerald-700'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>تایید اصالت مدرک</span>
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleDocumentAction(doc.id, 'rejected')}
-                          className={`px-3 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all
-                            ${(feedbackList[doc.id]?.status === 'rejected' || doc.status === 'rejected')
-                              ? 'bg-rose-600 text-white shadow-sm' 
-                              : 'bg-white text-gray-500 border border-gray-200/80 hover:bg-rose-50 hover:text-rose-600'
-                            }
-                          `}
-                        >
-                          <X className="w-3 h-3" />
-                          <span>نقص مدرک / رد</span>
-                        </button>
-                      </div>
-
-                      {/* Optional feedback text when rejected */}
-                      {(feedbackList[doc.id]?.status === 'rejected' || doc.status === 'rejected') && (
-                        <div className="pt-2 animate-fade-in">
-                          <input
-                            type="text"
-                            placeholder="علت رد مدرک را بنویسید (مثال: تصویر ناخواناست)..."
-                            value={feedbackList[doc.id]?.feedback || doc.feedback || ''}
-                            onChange={(e) => handleDocumentFeedbackChange(doc.id, e.target.value)}
-                            className="w-full bg-white border border-gray-200 focus:border-red-500 outline-none px-3 py-2 rounded-xl text-xs"
-                          />
+                          <button
+                            type="button"
+                            onClick={() => handleDocumentAction(doc.id, 'rejected')}
+                            className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+                              currentStatus === 'rejected'
+                                ? 'bg-rose-600 text-white shadow-xs' 
+                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-rose-50 hover:text-rose-700'
+                            }`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>رد / اعلام نقص مدرک</span>
+                          </button>
                         </div>
-                      )}
-                    </div>
-                  ))}
+
+                        {/* Rejection Feedback with Quick Common Reason Selector */}
+                        {currentStatus === 'rejected' && (
+                          <div className="pt-2 space-y-2 animate-fade-in bg-rose-50/50 p-3 rounded-xl border border-rose-200">
+                            <label className="text-[11px] font-bold text-rose-800 block">علت نقص برای نمایش به متقاضی:</label>
+                            
+                            {/* Quick reason pills */}
+                            <div className="flex flex-wrap gap-1.5">
+                              {COMMON_REJECTION_REASONS.map((reason) => (
+                                <button
+                                  key={reason}
+                                  type="button"
+                                  onClick={() => handleDocumentFeedbackChange(doc.id, reason)}
+                                  className="text-[10px] bg-white text-rose-800 border border-rose-200 px-2.5 py-1 rounded-lg hover:bg-rose-100 transition-colors cursor-pointer"
+                                >
+                                  + {reason}
+                                </button>
+                              ))}
+                            </div>
+
+                            <input
+                              type="text"
+                              placeholder="علت نقص را شرح دهید..."
+                              value={feedbackList[doc.id]?.feedback || doc.feedback || ''}
+                              onChange={(e) => handleDocumentFeedbackChange(doc.id, e.target.value)}
+                              className="w-full bg-white border border-rose-300 focus:border-rose-500 outline-none px-3 py-2 rounded-xl text-xs text-slate-800 font-bold"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
             </div>
 
-            {/* Right Column: Status Change Actions & Messages */}
+            {/* Right Column: Status Change Actions, Document Issuance & Live Chat */}
             <div className="lg:col-span-5 space-y-6">
               
               {/* Actions & Status Control Panel */}
-              <div className="sleek-card p-6 space-y-5">
-                <h3 className="text-xs font-bold text-slate-800">جعبه ابزار تغییر وضعیت و صدور سند</h3>
+              <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
+                    <Sparkles className="w-4.5 h-4.5 text-[#9c27b0]" />
+                    <span>جعبه ابزار کارشناسی و صدور سند</span>
+                  </h3>
+                </div>
 
                 {/* Status Selector */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-gray-600">تغییر وضعیت نهایی پرونده:</label>
+                  <label className="text-xs font-bold text-slate-700">تغییر وضعیت پرونده:</label>
                   <select
                     value={nextStatus}
                     onChange={(e) => setNextStatus(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] outline-none p-3 rounded-xl text-xs"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] outline-none p-3 rounded-2xl text-xs font-bold text-slate-800"
                   >
-                    <option value="">-- بدون تغییر وضعیت --</option>
+                    <option value="">-- حفظ وضعیت فعلی --</option>
                     <option value="in_progress">در حال انجام (In Progress)</option>
-                    <option value="waiting_for_documents">نیاز به مدارک کسری (Waiting for Documents)</option>
-                    <option value="completed">تکمیل نهایی و صدور فایل (Completed)</option>
+                    <option value="waiting_for_documents">نیاز به اصلاح یا کسری مدرک (Waiting for Documents)</option>
+                    <option value="completed">تکمیل پرونده و صدور سند نهایی (Completed)</option>
                     <option value="rejected">رد کل درخواست (Rejected)</option>
                   </select>
                 </div>
 
-                {/* Upload final result if completed selected */}
+                {/* Issuance of Final Document Form */}
                 {(nextStatus === 'completed' || selectedReq.status === 'completed') && (
-                  <div className="space-y-2 p-3 bg-purple-50/50 rounded-xl border border-purple-100 animate-fade-in">
-                    <label className="text-xs font-bold text-purple-900 flex items-center gap-1">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>بارگذاری سند نهایی صادر شده:</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="نام فایل خروجی (مثال: گواهی_سجام_متقاضی.pdf)"
-                      value={resultFileName}
-                      onChange={(e) => setResultFileName(e.target.value)}
-                      className="w-full bg-white border border-gray-200 outline-none px-3 py-2 rounded-lg text-xs"
-                    />
-                    <p className="text-[10px] text-gray-400">اپراتور گرامی، نام فایل پیوست شده را ذکر کنید تا کاربر بتواند دانلود کند.</p>
+                  <div className="space-y-3 p-4 bg-purple-50/70 rounded-2xl border border-purple-200 animate-fade-in text-xs">
+                    <div className="flex items-center gap-1.5 text-purple-900 font-black">
+                      <Upload className="w-4 h-4 text-[#9c27b0]" />
+                      <span>مشخصات سند رسمی نهایی:</span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-slate-600 font-bold">نوع سند صادره:</label>
+                      <select
+                        value={resultDocType}
+                        onChange={(e) => setResultDocType(e.target.value)}
+                        className="w-full bg-white border border-purple-200 p-2.5 rounded-xl text-xs font-bold text-slate-800"
+                      >
+                        {FINAL_DOC_TYPES.map((t) => (
+                          <option key={t} value={t}>{t}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-slate-600 font-bold">نام فایل خروجی برای متقاضی:</label>
+                      <input
+                        type="text"
+                        placeholder="مثال: گواهی_رسمی_ثبتی.pdf"
+                        value={resultFileName}
+                        onChange={(e) => setResultFileName(e.target.value)}
+                        className="w-full bg-white border border-purple-200 outline-none px-3 py-2 rounded-xl text-xs font-bold"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-slate-600 font-bold">شماره ثبت / بارکد استعلام دولتی:</label>
+                      <input
+                        type="text"
+                        placeholder="مثال: AMR-948271"
+                        value={resultCertNumber}
+                        onChange={(e) => setResultCertNumber(e.target.value)}
+                        className="w-full bg-white border border-purple-200 outline-none px-3 py-2 rounded-xl text-xs font-mono font-bold"
+                      />
+                    </div>
                   </div>
                 )}
 
                 {/* Send Note message along with change */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-gray-600">پیام همراه تغییر وضعیت:</label>
+                  <label className="text-xs font-bold text-slate-700">پیام و توضیحات کارشناسی برای متقاضی:</label>
                   <textarea
                     rows={3}
-                    placeholder="توضیحات لازم برای متقاضی را در اینجا ذکر کنید..."
+                    placeholder="اقدامات انجام شده یا راهنمایی برای متقاضی را در اینجا یادداشت کنید..."
                     value={operatorMsg}
                     onChange={(e) => setOperatorMsg(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] outline-none p-3 rounded-xl text-xs"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] outline-none p-3 rounded-2xl text-xs font-bold text-slate-800 leading-relaxed"
                   />
                 </div>
 
                 {/* Submit button */}
                 <button
                   type="button"
+                  disabled={isApplying}
                   onClick={handleApplyChanges}
-                  className="w-full bg-[#9c27b0] hover:bg-purple-800 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-purple-900/15 text-xs transition-colors"
+                  className="w-full bg-[#9c27b0] hover:bg-purple-800 text-white font-black py-3.5 rounded-2xl shadow-md shadow-purple-900/15 text-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  ثبت اقدامات و اعمال در تاریخچه پرونده
+                  {isApplying ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>در حال ثبت تغییرات...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>ثبت اقدامات و بروزرسانی پرونده</span>
+                    </>
+                  )}
                 </button>
               </div>
 
               {/* Request Chat Box */}
-              <ChatBox
-                messages={selectedReq.messages}
-                currentUserId={currentUser.id}
-                currentUserRole={currentUser.role}
-                currentUserName={`${currentUser.firstName} ${currentUser.lastName} (اپراتور)`}
-                onSendMessage={(content, attName, attUrl) => onSendMessage(selectedReq.id, content, attName, attUrl)}
-              />
+              <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-6">
+                <ChatBox
+                  messages={selectedReq.messages}
+                  currentUserId={currentUser.id}
+                  currentUserRole={currentUser.role}
+                  currentUserName={`${currentUser.firstName} ${currentUser.lastName} (کارشناس)`}
+                  onSendMessage={(content, attName, attUrl) => onSendMessage(selectedReq.id, content, attName, attUrl)}
+                />
+              </div>
 
             </div>
 
           </div>
         </div>
-      ) : (
-        /* Workspace Overview */
-        <div className="space-y-8">
-          
-          {/* Header */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-gray-100">
+      ) : activeMainTab === 'reviews' ? (
+        /* REVIEWS TAB: LIST OF USER FEEDBACK & CSAT METRICS */
+        <div className="space-y-6">
+          <div className="flex justify-between items-center pb-3 border-b border-slate-200">
             <div>
-              <h1 className="text-2xl font-black text-gray-900">کارتابل کارهای ارجاعی اپراتور</h1>
-              <p className="text-xs text-gray-400 mt-1">بررسی اسناد، تایید مدارک، چت دوطرفه و تایید خروجی خدمات برای متقاضیان.</p>
+              <h2 className="text-lg font-black text-slate-900">سوابق نظرات و امتیازهای متقاضیان</h2>
+              <p className="text-xs text-slate-500 mt-0.5">بازخوردهای ثبت شده توسط کاربران پس از اتمام و تحویل اسناد پرونده‌ها.</p>
+            </div>
+          </div>
+
+          {reviewedRequests.length === 0 ? (
+            <div className="text-center py-20 bg-white rounded-3xl border border-slate-200 space-y-4">
+              <div className="w-14 h-14 bg-amber-50 text-amber-500 rounded-full flex items-center justify-center mx-auto border border-amber-200">
+                <Star className="w-7 h-7 fill-amber-400" />
+              </div>
+              <h3 className="text-sm font-black text-slate-900">هنوز نظری برای پرونده‌های تکمیل شده ثبت نشده است</h3>
+              <p className="text-xs text-slate-500">پس از تکمیل هر خدمت، متقاضی می‌تواند به سرعت و دقت کارشناس امتیاز دهد.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {reviewedRequests.map((req) => (
+                <div key={req.id} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4 hover:border-amber-300 transition-all">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <span className="text-[11px] font-mono font-bold text-slate-400 block">کد پرونده: {req.trackingCode}</span>
+                      <h3 className="text-sm font-black text-slate-900 mt-0.5">{getServiceTitle(req.serviceId)}</h3>
+                      <span className="text-xs text-slate-600 font-bold mt-1 block">متقاضی: {req.customerName}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
+                      <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                      <span className="text-xs font-black text-amber-900">{req.review?.rating} از ۵</span>
+                    </div>
+                  </div>
+
+                  {req.review?.reviewText ? (
+                    <p className="text-xs text-slate-700 bg-slate-50 p-3.5 rounded-2xl border border-slate-100 font-medium leading-relaxed">
+                      «{req.review.reviewText}»
+                    </p>
+                  ) : (
+                    <p className="text-xs text-slate-400 italic">متقاضی فقط امتیاز عددی ثبت نموده است.</p>
+                  )}
+
+                  <div className="flex justify-between items-center pt-3 border-t border-slate-100 text-[11px] text-slate-500 font-semibold">
+                    <span className="font-mono">{req.review?.created_at}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReq(req)}
+                      className="text-xs text-[#9c27b0] hover:underline font-black cursor-pointer"
+                    >
+                      مشاهده پرونده کامل ←
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        /* MAIN CASES WORKSPACE */
+        <div className="space-y-6">
+          
+          {/* SEARCH & FILTERS BAR */}
+          <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+            <div className="flex flex-col md:flex-row gap-3 justify-between items-center">
+              
+              {/* Search Box */}
+              <div className="relative w-full md:w-80">
+                <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
+                <input
+                  type="text"
+                  placeholder="جستجوی کد پرونده، نام یا شماره..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl pr-10 pl-8 py-2.5 text-xs font-bold outline-none focus:border-[#9c27b0] text-slate-900"
+                />
+                {searchTerm && (
+                  <button
+                    onClick={() => setSearchTerm('')}
+                    className="absolute left-3 top-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Service Filter Dropdown */}
+              <div className="flex items-center gap-2 w-full md:w-auto">
+                <Filter className="w-4 h-4 text-slate-400 shrink-0" />
+                <select
+                  value={selectedServiceId}
+                  onChange={(e) => setSelectedServiceId(e.target.value)}
+                  className="bg-slate-50 border border-slate-200 rounded-2xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#9c27b0] w-full md:w-56"
+                >
+                  <option value="all">تمام خدمات</option>
+                  {services.map((s) => (
+                    <option key={s.id} value={s.id}>{s.title}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Scope Switcher */}
+              <div className="flex bg-purple-50/80 p-1 rounded-2xl text-xs font-black border border-purple-100 w-full md:w-auto justify-center">
+                <button
+                  onClick={() => setViewScope('assigned')}
+                  className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+                    viewScope === 'assigned' ? 'bg-[#9c27b0] text-white shadow-xs' : 'text-purple-900 hover:bg-purple-100'
+                  }`}
+                >
+                  ارجاع شده به من
+                </button>
+                <button
+                  onClick={() => setViewScope('all')}
+                  className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+                    viewScope === 'all' ? 'bg-[#9c27b0] text-white shadow-xs' : 'text-purple-900 hover:bg-purple-100'
+                  }`}
+                >
+                  تمام پرونده‌ها
+                </button>
+                <button
+                  onClick={() => setViewScope('my_orders')}
+                  className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+                    viewScope === 'my_orders' ? 'bg-[#9c27b0] text-white shadow-xs' : 'text-purple-900 hover:bg-purple-100'
+                  }`}
+                >
+                  سفارش‌های خودم
+                </button>
+              </div>
+
             </div>
 
-            {/* Tabs */}
-            <div className="flex bg-slate-100 p-1 rounded-xl self-start text-xs font-bold">
+            {/* Status Pills */}
+            <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
               {[
-                { id: 'pending', label: "منتظر بازبینی مدارک" },
-                { id: 'processing', label: "در حال پردازش" },
-                { id: 'completed', label: "پایان یافته" }
+                { id: 'all', label: 'همه وضعیت‌ها' },
+                { id: 'pending', label: 'در انتظار بررسی / مدارک' },
+                { id: 'processing', label: 'در حال اقدام' },
+                { id: 'completed', label: 'تکمیل و صادر شده' },
               ].map((tab) => (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id as any)}
-                  className={`px-4 py-2 rounded-lg transition-all
-                    ${activeTab === tab.id 
-                      ? 'bg-white text-gray-800 shadow-sm' 
-                      : 'text-gray-500 hover:text-gray-800'
-                    }
-                  `}
+                  onClick={() => setActiveStatusTab(tab.id as any)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                    activeStatusTab === tab.id
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
                 >
                   {tab.label}
                 </button>
@@ -320,47 +803,67 @@ export default function DashboardOperator({ requests, services, currentUser, onU
             </div>
           </div>
 
-          {/* Requests assigned to me */}
+          {/* Requests Grid */}
           {filteredRequests.length === 0 ? (
-            <div className="text-center py-20 bg-white rounded-3xl border border-gray-100 space-y-3">
-              <div className="w-12 h-12 bg-gray-50 text-gray-400 rounded-full flex items-center justify-center mx-auto">
-                <FolderOpen className="w-6 h-6 animate-pulse" />
+            <div className="text-center py-20 bg-white rounded-3xl border border-slate-200 space-y-4">
+              <div className="w-14 h-14 bg-slate-50 text-slate-400 rounded-full flex items-center justify-center mx-auto border border-slate-200">
+                <FolderOpen className="w-7 h-7" />
               </div>
-              <h3 className="text-sm font-bold text-gray-800">کار ارجاعی در این کارپوشه وجود ندارد</h3>
-              <p className="text-xs text-gray-400">تمام کارتابل‌های ارجاعی این بخش تسویه شده‌اند.</p>
+              <h3 className="text-sm font-black text-slate-800">پرونده‌ای با این مشخصات یافت نشد</h3>
+              <p className="text-xs text-slate-400">عبارت جستجو یا فیلترهای بالا را تغییر دهید.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filteredRequests.map((req) => (
-                <div key={req.id} className="sleek-card p-5 flex flex-col justify-between h-56">
+                <div key={req.id} className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-xs flex flex-col justify-between hover:border-purple-300 hover:shadow-md transition-all space-y-4">
                   <div className="space-y-3">
                     <div className="flex justify-between items-start">
                       <div>
-                        <span className="text-[9px] text-slate-400 font-mono">کد: {req.trackingCode}</span>
-                        <h3 className="text-sm font-bold text-slate-900 mt-0.5 line-clamp-1">{getServiceTitle(req.serviceId)}</h3>
+                        <span className="text-[10px] text-slate-400 font-mono font-bold">کد: {req.trackingCode}</span>
+                        <h3 className="text-sm font-black text-slate-900 mt-0.5 line-clamp-1">{getServiceTitle(req.serviceId)}</h3>
                       </div>
-                      <span className="status-pill status-progress">
-                        {req.status === 'under_review' ? 'بررسی مدارک' : req.status === 'in_progress' ? 'در حال اجرا' : req.status}
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-purple-50 text-purple-900 border border-purple-200">
+                        {req.status === 'under_review' ? 'بررسی مدارک' :
+                         req.status === 'waiting_for_documents' ? 'نقص مدرک' :
+                         req.status === 'in_progress' ? 'در حال اقدام' :
+                         req.status === 'completed' ? 'تکمیل شده' : req.status}
                       </span>
                     </div>
 
-                    <div className="text-xs text-slate-400 space-y-1">
-                      <div>متقاضی: <strong className="text-slate-700">{req.customerName}</strong></div>
-                      <div>شماره تماس: <strong className="text-slate-700 font-mono">{req.customerPhone}</strong></div>
+                    <div className="text-xs text-slate-500 bg-slate-50 p-3 rounded-2xl border border-slate-100 space-y-1 font-semibold">
+                      <div className="flex justify-between">
+                        <span>متقاضی:</span>
+                        <strong className="text-slate-800">{req.customerName}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>شماره تماس:</span>
+                        <strong className="text-slate-800 font-mono">{req.customerPhone}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>مبلغ تسویه:</span>
+                        <strong className="text-emerald-700 font-bold">{formatPrice(req.invoice?.amount || 0)}</strong>
+                      </div>
                     </div>
+
+                    {req.review && (
+                      <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200 font-black">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                        <span>امتیاز متقاضی: {req.review.rating} از ۵</span>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="pt-4 border-t border-slate-100 flex justify-between items-center text-xs">
+                  <div className="pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
                     <button
                       type="button"
                       onClick={() => setSelectedReq(req)}
-                      className="px-4 py-2 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl font-bold transition-all flex items-center gap-1 shadow-md shadow-purple-900/10 cursor-pointer"
+                      className="px-4 py-2 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl font-black transition-all flex items-center gap-1.5 shadow-md shadow-purple-900/10 cursor-pointer"
                     >
                       <Eye className="w-4 h-4" />
-                      <span>بررسی پرونده و چت</span>
+                      <span>بررسی و کارشناسی</span>
                     </button>
                     
-                    <span className="text-[10px] text-slate-400 font-mono">ثبت: {req.created_at}</span>
+                    <span className="text-[10px] text-slate-400 font-mono font-bold">ثبت: {req.created_at}</span>
                   </div>
                 </div>
               ))}

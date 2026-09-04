@@ -13,10 +13,12 @@ interface ChatBoxProps {
 export default function ChatBox({ messages, currentUserId, currentUserRole, currentUserName, onSendMessage }: ChatBoxProps) {
   const [inputText, setInputText] = useState('');
   const [attachedFile, setAttachedFile] = useState<{ name: string; url: string } | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
+    }
   };
 
   useEffect(() => {
@@ -61,7 +63,7 @@ export default function ChatBox({ messages, currentUserId, currentUserRole, curr
       </div>
 
       {/* Messages Scroll Area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-2">
             <div className="w-12 h-12 bg-purple-50 text-[#9c27b0] rounded-full flex items-center justify-center border border-purple-100">
@@ -130,7 +132,6 @@ export default function ChatBox({ messages, currentUserId, currentUserRole, curr
             );
           })
         )}
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Input Form Footer */}

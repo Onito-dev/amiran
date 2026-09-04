@@ -72,7 +72,7 @@ export default function ServiceDetail({ service, onBack, onStartRequest, isLogge
             {isLoggedIn ? 'شروع فرآیند ثبت درخواست' : 'ورود جهت شروع درخواست'}
           </button>
           
-          <p className="text-[10px] text-slate-400 font-bold">انتقال مستقیم به جادوگر مدارک و پرداخت آنلاین</p>
+          <p className="text-[10px] text-slate-400 font-bold">انتقال مستقیم به مرحله بارگذاری مدارک و پرداخت آنلاین</p>
         </div>
       </div>
 
@@ -88,7 +88,7 @@ export default function ServiceDetail({ service, onBack, onStartRequest, isLogge
           <p className="text-xs text-gray-400">جهت شروع فرآیند اداری، بارگذاری مدارک زیر با کیفیت بالا و به صورت خانا الزامی می‌باشد:</p>
 
           <div className="space-y-3">
-            {service.requiredDocuments.map((doc, idx) => (
+            {(Array.isArray(service.requiredDocuments) && service.requiredDocuments.length > 0 ? service.requiredDocuments : ['کارت ملی هوشمند']).map((doc, idx) => (
               <div key={idx} className="flex items-start gap-3 bg-slate-50 p-3 rounded-xl border border-slate-100">
                 <span className="w-5 h-5 rounded-full bg-purple-50 text-[#9c27b0] border border-purple-100 text-xs font-bold flex items-center justify-center shrink-0">
                   {idx + 1}

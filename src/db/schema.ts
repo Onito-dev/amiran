@@ -1,4 +1,11 @@
-import { pgTable, serial, text, integer, boolean, timestamp, jsonb } from 'drizzle-orm/pg-core';
+import { pgTable, serial, text, integer, boolean, timestamp, jsonb, customType } from 'drizzle-orm/pg-core';
+
+// bytea column type for binary file storage
+export const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return 'bytea';
+  },
+});
 
 // 1. Users Table
 export const users = pgTable('users', {
@@ -10,6 +17,7 @@ export const users = pgTable('users', {
   lastName: text('last_name').notNull(),
   role: text('role').notNull(), // 'customer' | 'operator' | 'admin'
   dateJoined: text('date_joined').notNull(),
+  walletBalance: integer('wallet_balance').default(0).notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -56,4 +64,53 @@ export const notifications = pgTable('notifications', {
   description: text('description').notNull(),
   timestamp: text('timestamp').notNull(),
   read: boolean('read').default(false).notNull(),
+});
+
+// 5. Sessions Table (server-side auth tokens)
+export const sessions = pgTable('sessions', {
+  token: text('token').primaryKey(), // crypto-random bearer token
+  userId: text('user_id').notNull(), // references users.uid
+  createdAt: timestamp('created_at').defaultNow(),
+  expiresAt: timestamp('expires_at').notNull(),
+});
+
+// 6. OTP Codes Table (SMS verification — multi-instance safe)
+export const otpCodes = pgTable('otp_codes', {
+  phoneNumber: text('phone_number').primaryKey(), // one active code per number
+  code: text('code').notNull(),
+  e164: text('e164').notNull(),
+  messageId: text('message_id'),
+  providerStatus: text('provider_status'),
+  attempts: integer('attempts').default(0).notNull(),
+  lastSentAt: timestamp('last_sent_at').notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+});
+
+// 7. Payment Sessions Table (ZarinPal — multi-instance safe)
+export const paymentSessions = pgTable('payment_sessions', {
+  authority: text('authority').primaryKey(),
+  amount: integer('amount').notNull(),
+  description: text('description').notNull(),
+  type: text('type').notNull(), // 'request' | 'wallet'
+  targetId: text('target_id').notNull().default(''), // request.id or user.uid
+  userId: text('user_id').notNull(), // session owner who created the payment
+  customerPhone: text('customer_phone'),
+  callbackUrl: text('callback_url'),
+  status: text('status').notNull().default('pending'), // 'pending' | 'verified' | 'failed'
+  refId: text('ref_id'),
+  cardPan: text('card_pan'),
+  createdAt: timestamp('created_at').defaultNow(),
+  expiresAt: timestamp('expires_at').notNull(),
+});
+
+// 8. Case Files Table (uploaded documents stored as bytea)
+export const caseFiles = pgTable('case_files', {
+  id: text('id').primaryKey(), // crypto-random file id used in URLs
+  requestId: text('request_id'), // attached case (null until linked to a request)
+  uploadedBy: text('uploaded_by').notNull(), // users.uid
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  byteSize: integer('byte_size').notNull(),
+  data: bytea('data').notNull(), // raw file bytes
+  createdAt: timestamp('created_at').defaultNow(),
 });

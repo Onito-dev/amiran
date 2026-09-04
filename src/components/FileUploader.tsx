@@ -1,13 +1,23 @@
 import React, { useState, useRef } from 'react';
 import { Upload, FileText, CheckCircle, AlertCircle, X, Image as ImageIcon, Archive } from 'lucide-react';
+import { apiFetch } from '../utils/api.js';
+
+interface UploadedFileInfo {
+  name: string;
+  url: string;
+  fileType: string;
+  size: string;
+}
 
 interface FileUploaderProps {
   label: string;
   requiredDocName: string;
-  onFileUploaded: (file: { name: string; url: string; fileType: string; size: string }) => void;
+  onFileUploaded: (file: UploadedFileInfo) => void;
   allowedTypes?: string[]; // e.g. ['pdf', 'jpg', 'png', 'zip']
   key?: React.Key;
 }
+
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
 
 export default function FileUploader({ label, requiredDocName, onFileUploaded, allowedTypes = ['pdf', 'jpg', 'png', 'zip'] }: FileUploaderProps) {
   const [dragActive, setDragActive] = useState(false);
@@ -26,49 +36,69 @@ export default function FileUploader({ label, requiredDocName, onFileUploaded, a
     }
   };
 
-  const processFile = (file: File) => {
+  const uploadFile = (file: File) => {
     setError(null);
     const extension = file.name.split('.').pop()?.toLowerCase() || '';
-    
+
     if (!allowedTypes.includes(extension)) {
       setError(`فرمت فایل نامعتبر است. فرمت‌های مجاز: ${allowedTypes.join(', ')}`);
       return;
     }
 
-    if (file.size > 15 * 1024 * 1024) { // 15MB Limit
+    if (file.size > MAX_UPLOAD_BYTES) {
       setError("حجم فایل نباید بیشتر از ۱۵ مگابایت باشد.");
       return;
     }
 
     const sizeInMB = (file.size / (1024 * 1024)).toFixed(1) + ' MB';
-    setFileDetails({
-      name: file.name,
-      size: sizeInMB,
-      type: file.type
-    });
-
-    // Simulate upload progress
+    setFileDetails({ name: file.name, size: sizeInMB, type: file.type });
     setUploadProgress(0);
-    let progress = 0;
-    const interval = setInterval(() => {
-      progress += 15;
-      if (progress >= 100) {
-        clearInterval(interval);
-        setUploadProgress(100);
-        
-        // Return mock URL
-        setTimeout(() => {
-          onFileUploaded({
-            name: file.name,
-            url: `/uploads/${file.name}`,
-            fileType: file.type,
-            size: sizeInMB
-          });
-        }, 200);
-      } else {
-        setUploadProgress(progress);
+
+    // Real upload via XHR so we get native progress events
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/v1/uploads');
+    const token = localStorage.getItem('amiran_token');
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        setUploadProgress(Math.round((e.loaded / e.total) * 100));
       }
-    }, 100);
+    };
+
+    xhr.onload = () => {
+      try {
+        const data = JSON.parse(xhr.responseText);
+        if (xhr.status >= 200 && xhr.status < 300 && data.success && data.url) {
+          setUploadProgress(100);
+          onFileUploaded({
+            name: data.fileName || file.name,
+            url: data.url,
+            fileType: data.mimeType || file.type,
+            size: data.size || sizeInMB,
+          });
+        } else {
+          setFileDetails(null);
+          setUploadProgress(null);
+          setError(data.error || 'خطا در بارگذاری فایل. لطفاً مجدداً تلاش کنید.');
+        }
+      } catch {
+        setFileDetails(null);
+        setUploadProgress(null);
+        setError('پاسخ نامعتبر از سرور هنگام بارگذاری فایل.');
+      }
+    };
+
+    xhr.onerror = () => {
+      setFileDetails(null);
+      setUploadProgress(null);
+      setError('ارتباط با سرور هنگام بارگذاری فایل برقرار نشد.');
+    };
+
+    xhr.send(formData);
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -77,14 +107,14 @@ export default function FileUploader({ label, requiredDocName, onFileUploaded, a
     setDragActive(false);
 
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      processFile(e.dataTransfer.files[0]);
+      uploadFile(e.dataTransfer.files[0]);
     }
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     e.preventDefault();
     if (e.target.files && e.target.files[0]) {
-      processFile(e.target.files[0]);
+      uploadFile(e.target.files[0]);
     }
   };
 

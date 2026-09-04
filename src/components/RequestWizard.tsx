@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { Service, User } from '../types.js';
 import FileUploader from './FileUploader.js';
 import PaymentGateway from './PaymentGateway.js';
-import { Check, ArrowLeft, ArrowRight, ShieldCheck, ClipboardList, CreditCard, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Check, ArrowLeft, ArrowRight, ShieldCheck, ClipboardList, CreditCard, CheckCircle2, RefreshCw, Wallet } from 'lucide-react';
 import { formatPrice } from '../utils/jalali.js';
+import { apiFetch } from '../utils/api.js';
 
 interface RequestWizardProps {
   service: Service;
@@ -20,12 +21,20 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   const [createdRequest, setCreatedRequest] = useState<any>(null);
   const [showPaymentGateway, setShowPaymentGateway] = useState(false);
 
+  const hasSufficientWallet = (currentUser.walletBalance || 0) >= service.price;
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'wallet' | 'gateway'>(
+    hasSufficientWallet ? 'wallet' : 'gateway'
+  );
+
+  const safeFormSchema = Array.isArray(service.formSchema) ? service.formSchema : [];
+  const safeRequiredDocs = Array.isArray(service.requiredDocuments) ? service.requiredDocuments : [];
+
   const handleInputChange = (fieldName: string, value: string) => {
     setFormData({ ...formData, [fieldName]: value });
   };
 
-  const handleFileUpload = (docName: string, fileInfo: { name: string; url: string; fileType: string; size: string }) => {
-    // Add file or replace if exists
+  const handleFileUpload = (docName: string, fileInfo: { name: string; url: string; fileType: string; size: string; fileId?: string }) => {
+    // Add file or replace if exists (real server-side file id lives in the URL)
     setUploadedFiles((prev) => {
       const filtered = prev.filter((f) => f.docName !== docName);
       return [...filtered, { docName, ...fileInfo }];
@@ -33,7 +42,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   };
 
   const validateStep1 = () => {
-    for (const field of service.formSchema) {
+    for (const field of safeFormSchema) {
       if (field.required && !formData[field.name]) {
         alert(`لطفاً فیلد «${field.label}» را پر کنید.`);
         return false;
@@ -43,7 +52,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   };
 
   const validateStep2 = () => {
-    if (uploadedFiles.length < service.requiredDocuments.length) {
+    if (safeRequiredDocs.length > 0 && uploadedFiles.length < safeRequiredDocs.length) {
       alert("لطفاً تمامی مدارک الزامی ذکر شده را بارگذاری نمایید.");
       return false;
     }
@@ -66,13 +75,19 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
     setIsSubmitting(true);
     try {
       // Step 1: Create request as pending/unpaid
-      const response = await fetch('/api/v1/requests', {
+      const response = await apiFetch('/api/v1/requests', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           serviceId: service.id,
           customerId: currentUser.id,
-          formData,
+          formData: {
+            ...formData,
+            // Real server-side file ids; the server attaches these rows to the case
+            __pendingFileIds: uploadedFiles
+              .map((f) => (f.url.match(/\/api\/v1\/files\/([a-f0-9]+)/) || [])[1])
+              .filter(Boolean),
+          },
           invoiceAmount: service.price
         })
       });
@@ -80,7 +95,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
       if (!response.ok) throw new Error(data.error);
 
       // Step 2: Upload files
-      const uploadResponse = await fetch(`/api/v1/requests/${data.request.id}/documents`, {
+      const uploadResponse = await apiFetch(`/api/v1/requests/${data.request.id}/documents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -95,8 +110,22 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
       const uploadData = await uploadResponse.json();
       if (!uploadResponse.ok) throw new Error(uploadData.error);
 
-      setCreatedRequest(uploadData.request);
-      setShowPaymentGateway(true);
+      // Step 3: Handle Payment Method
+      if (selectedPaymentMethod === 'wallet') {
+        const payResponse = await apiFetch(`/api/v1/requests/${uploadData.request.id}/pay`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paymentMethod: 'wallet' })
+        });
+        const payData = await payResponse.json();
+        if (!payResponse.ok) throw new Error(payData.error);
+
+        setCreatedRequest(payData.request);
+        setStep(5); // Proceed immediately to success!
+      } else {
+        setCreatedRequest(uploadData.request);
+        setShowPaymentGateway(true);
+      }
     } catch (err: any) {
       alert(err.message || "خطایی رخ داد");
     } finally {
@@ -104,18 +133,24 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
     }
   };
 
-  const handlePaymentSuccess = async () => {
+  const handlePaymentSuccess = async (receipt?: { authority: string; refId: string }) => {
     if (!createdRequest) return;
     try {
-      const response = await fetch(`/api/v1/requests/${createdRequest.id}/pay`, {
+      const response = await apiFetch(`/api/v1/requests/${createdRequest.id}/pay`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paymentMethod: 'gateway',
+          gatewayAuthority: receipt?.authority
+        })
       });
       const data = await response.json();
       if (response.ok) {
         setCreatedRequest(data.request);
         setShowPaymentGateway(false);
         setStep(5); // Proceed to success step!
+      } else {
+        alert(data.error || "تایید تراکنش با خطا مواجه شد");
       }
     } catch (err) {
       alert("تایید تراکنش با خطا مواجه شد");
@@ -128,6 +163,9 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
         amount={service.price}
         trackingCode={createdRequest.trackingCode}
         serviceTitle={service.title}
+        requestId={createdRequest.id}
+        userPhone={currentUser.phoneNumber}
+        type="request"
         onSuccess={handlePaymentSuccess}
         onCancel={() => setShowPaymentGateway(false)}
       />
@@ -188,46 +226,52 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
             </div>
 
             <div className="space-y-4 pt-4 border-t border-gray-50">
-              {service.formSchema.map((field) => (
-                <div key={field.name} className="space-y-1.5">
-                  <label className="text-xs font-semibold text-gray-700 flex items-center gap-1">
-                    <span>{field.label}</span>
-                    {field.required && <span className="text-rose-500 font-bold">*</span>}
-                  </label>
-
-                  {field.type === 'textarea' ? (
-                    <textarea
-                      value={formData[field.name] || ''}
-                      onChange={(e) => handleInputChange(field.name, e.target.value)}
-                      placeholder={`محل درج ${field.label}...`}
-                      rows={4}
-                      className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white outline-none p-3.5 rounded-xl text-sm transition-all"
-                      required={field.required}
-                    />
-                  ) : field.type === 'select' ? (
-                    <select
-                      value={formData[field.name] || ''}
-                      onChange={(e) => handleInputChange(field.name, e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white outline-none p-3.5 rounded-xl text-sm transition-all"
-                      required={field.required}
-                    >
-                      <option value="">انتخاب کنید...</option>
-                      {field.options?.map((opt) => (
-                        <option key={opt} value={opt}>{opt}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type={field.type === 'number' ? 'number' : 'text'}
-                      value={formData[field.name] || ''}
-                      onChange={(e) => handleInputChange(field.name, e.target.value)}
-                      placeholder={`مثال: وارد کردن ${field.label}`}
-                      className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white outline-none p-3.5 rounded-xl text-sm transition-all"
-                      required={field.required}
-                    />
-                  )}
+              {safeFormSchema.length === 0 ? (
+                <div className="p-4 bg-slate-50 rounded-xl text-xs text-slate-500 text-center">
+                  برای این خدمت فیلد تکمیلی خاصی تعریف نشده است. می‌توانید به مرحله بعد بروید.
                 </div>
-              ))}
+              ) : (
+                safeFormSchema.map((field) => (
+                  <div key={field.name} className="space-y-1.5">
+                    <label className="text-xs font-semibold text-gray-700 flex items-center gap-1">
+                      <span>{field.label}</span>
+                      {field.required && <span className="text-rose-500 font-bold">*</span>}
+                    </label>
+
+                    {field.type === 'textarea' ? (
+                      <textarea
+                        value={formData[field.name] || ''}
+                        onChange={(e) => handleInputChange(field.name, e.target.value)}
+                        placeholder={`محل درج ${field.label}...`}
+                        rows={4}
+                        className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white outline-none p-3.5 rounded-xl text-sm transition-all"
+                        required={field.required}
+                      />
+                    ) : field.type === 'select' ? (
+                      <select
+                        value={formData[field.name] || ''}
+                        onChange={(e) => handleInputChange(field.name, e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white outline-none p-3.5 rounded-xl text-sm transition-all"
+                        required={field.required}
+                      >
+                        <option value="">انتخاب کنید...</option>
+                        {field.options?.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type={field.type === 'number' ? 'number' : 'text'}
+                        value={formData[field.name] || ''}
+                        onChange={(e) => handleInputChange(field.name, e.target.value)}
+                        placeholder={`مثال: وارد کردن ${field.label}`}
+                        className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white outline-none p-3.5 rounded-xl text-sm transition-all"
+                        required={field.required}
+                      />
+                    )}
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}
@@ -241,14 +285,20 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
             </div>
 
             <div className="space-y-5 pt-4 border-t border-gray-50">
-              {service.requiredDocuments.map((doc, idx) => (
-                <FileUploader
-                  key={idx}
-                  label={`سند شماره ${idx + 1}`}
-                  requiredDocName={doc}
-                  onFileUploaded={(fileInfo) => handleFileUpload(doc, fileInfo)}
-                />
-              ))}
+              {safeRequiredDocs.length === 0 ? (
+                <div className="p-4 bg-slate-50 rounded-xl text-xs text-slate-500 text-center">
+                  این خدمت نیازی به بارگذاری مدارک اولیه ندارد. لطفاً دکمه بعدی را بزنید.
+                </div>
+              ) : (
+                safeRequiredDocs.map((doc, idx) => (
+                  <FileUploader
+                    key={idx}
+                    label={`سند شماره ${idx + 1}`}
+                    requiredDocName={doc}
+                    onFileUploaded={(fileInfo) => handleFileUpload(doc, fileInfo)}
+                  />
+                ))
+              )}
             </div>
           </div>
         )}
@@ -269,12 +319,16 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                   <span>اطلاعات وارده فرم</span>
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  {service.formSchema.map((field) => (
-                    <div key={field.name} className="flex justify-between p-1">
-                      <span className="text-gray-400">{field.label}:</span>
-                      <span className="font-semibold text-gray-800">{formData[field.name] || 'خالی'}</span>
-                    </div>
-                  ))}
+                  {safeFormSchema.length === 0 ? (
+                    <span className="text-gray-400">اطلاعات فرم اولیه ثبت نشده است.</span>
+                  ) : (
+                    safeFormSchema.map((field) => (
+                      <div key={field.name} className="flex justify-between p-1">
+                        <span className="text-gray-400">{field.label}:</span>
+                        <span className="font-semibold text-gray-800">{formData[field.name] || 'خالی'}</span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -301,6 +355,90 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
               <div className="bg-purple-50/50 p-5 rounded-2xl border border-purple-100/60 flex justify-between items-center text-sm">
                 <span className="font-bold text-gray-700">مجموع هزینه پرداخت خدمت:</span>
                 <span className="font-black text-[#9c27b0] text-lg">{formatPrice(service.price)}</span>
+              </div>
+
+              {/* Payment Method Selection */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 space-y-4">
+                <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <CreditCard className="w-4 h-4 text-[#9c27b0]" />
+                  <span>انتخاب شیوه پرداخت</span>
+                </h3>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Option 1: Wallet */}
+                  <div
+                    onClick={() => setSelectedPaymentMethod('wallet')}
+                    className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between space-y-3 ${
+                      selectedPaymentMethod === 'wallet'
+                        ? 'border-[#9c27b0] bg-purple-50/40 shadow-xs'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
+                          <Wallet className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-black text-slate-900">کیف پول الکترونیکی</h4>
+                          <span className="text-[11px] text-slate-500 font-medium">موجودی: {formatPrice(currentUser.walletBalance || 0)}</span>
+                        </div>
+                      </div>
+                      <input
+                        type="radio"
+                        name="payMethod"
+                        checked={selectedPaymentMethod === 'wallet'}
+                        onChange={() => setSelectedPaymentMethod('wallet')}
+                        className="accent-[#9c27b0] w-4 h-4 cursor-pointer"
+                      />
+                    </div>
+
+                    {(currentUser.walletBalance || 0) >= service.price ? (
+                      <span className="text-[11px] bg-emerald-50 text-emerald-700 font-bold px-2 py-1 rounded-md border border-emerald-200 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>موجودی کافی (پرداخت آنی بدون معطلی)</span>
+                      </span>
+                    ) : (
+                      <span className="text-[11px] bg-amber-50 text-amber-800 font-bold px-2 py-1 rounded-md border border-amber-200">
+                        کسری موجودی: {formatPrice(service.price - (currentUser.walletBalance || 0))}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Option 2: Gateway */}
+                  <div
+                    onClick={() => setSelectedPaymentMethod('gateway')}
+                    className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between space-y-3 ${
+                      selectedPaymentMethod === 'gateway'
+                        ? 'border-[#9c27b0] bg-purple-50/40 shadow-xs'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
+                          <CreditCard className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-black text-slate-900">درگاه امن زرین‌پال و شاپرک</h4>
+                          <span className="text-[11px] text-slate-500 font-medium">کلیه کارت‌های بانکی عضو شتاب</span>
+                        </div>
+                      </div>
+                      <input
+                        type="radio"
+                        name="payMethod"
+                        checked={selectedPaymentMethod === 'gateway'}
+                        onChange={() => setSelectedPaymentMethod('gateway')}
+                        className="accent-[#9c27b0] w-4 h-4 cursor-pointer"
+                      />
+                    </div>
+
+                    <span className="text-[11px] bg-amber-50 text-amber-900 font-bold px-2 py-1 rounded-md border border-amber-200 flex items-center justify-between">
+                      <span>اتصال مستقیم شاپرک و رمز پویا</span>
+                      <span className="text-[10px] text-amber-700 font-mono">ZarinPal v4</span>
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -377,13 +515,26 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
               <button
                 type="button"
                 onClick={handleCreateRequest}
-                disabled={isSubmitting}
-                className="inline-flex items-center gap-2 bg-[#9c27b0] hover:bg-purple-800 text-white px-6 py-3 rounded-xl text-xs font-bold shadow-lg shadow-purple-900/15 transition-all"
+                disabled={isSubmitting || (selectedPaymentMethod === 'wallet' && !hasSufficientWallet)}
+                className={`inline-flex items-center gap-2 text-white px-6 py-3 rounded-xl text-xs font-bold shadow-lg transition-all ${
+                  selectedPaymentMethod === 'wallet' && !hasSufficientWallet
+                    ? 'bg-slate-400 cursor-not-allowed'
+                    : 'bg-[#9c27b0] hover:bg-purple-800 shadow-purple-900/15 cursor-pointer'
+                }`}
               >
                 {isSubmitting ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>در حال ایجاد فاکتور...</span>
+                    <span>در حال پردازش درخواست...</span>
+                  </>
+                ) : selectedPaymentMethod === 'wallet' ? (
+                  <>
+                    <Wallet className="w-4.5 h-4.5" />
+                    <span>
+                      {hasSufficientWallet
+                        ? `پرداخت آنی از موجودی کیف پول (${formatPrice(service.price)})`
+                        : 'موجودی کیف پول ناکافی است (درگاه بانکی را انتخاب کنید)'}
+                    </span>
                   </>
                 ) : (
                   <>

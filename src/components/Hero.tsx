@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Search, ShieldAlert, Zap, Award, Sparkles, HelpCircle, ChevronLeft, ArrowLeft, ArrowUpRight, Calculator, Clock, CheckCircle, FileText, Sparkle, MessageCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Search, ShieldAlert, Zap, Award, Sparkles, HelpCircle, ChevronLeft, ArrowLeft, ArrowRight, Calculator, Clock, CheckCircle, FileText, Sparkle, MessageCircle, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { formatNumber, formatPrice } from '../utils/jalali.js';
 import { Service } from '../types.js';
 
@@ -11,100 +11,148 @@ interface HeroProps {
 }
 
 export default function Hero({ services, onSearch, onExplore, onSelectService }: HeroProps) {
-  const [searchTerm, setSearchTerm] = useState('');
+  const [heroSearchInput, setHeroSearchInput] = useState('');
   const [activeTab, setActiveTab] = useState<'estimator' | 'tracking'>('estimator');
   const [selectedServiceId, setSelectedServiceId] = useState<string>('');
+  
+  // Tracking simulator state
+  const [trackingCodeInput, setTrackingCodeInput] = useState('');
+  const [trackingSearched, setTrackingSearched] = useState(true);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Initialize selectedServiceId once services are loaded
+  useEffect(() => {
+    if (services.length > 0 && !selectedServiceId) {
+      setSelectedServiceId(services[0].id);
+    }
+  }, [services, selectedServiceId]);
+
+  const handleHeroSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSearch(searchTerm);
+    if (heroSearchInput.trim()) {
+      onSearch(heroSearchInput.trim());
+    } else {
+      onExplore();
+    }
+  };
+
+  const handleQuickTagClick = (tag: string) => {
+    setHeroSearchInput(tag);
+    onSearch(tag);
   };
 
   // Find selected service for calculator
   const selectedService = services.find(s => s.id === selectedServiceId) || services[0] || null;
 
   return (
-    <div className="relative overflow-hidden pt-12 pb-16 md:pt-20 md:pb-20 bg-gradient-to-b from-[#f8fafc] to-[#fafafa] rtl-dir">
+    <div className="relative overflow-hidden pt-10 pb-16 md:pt-16 md:pb-20 bg-gradient-to-b from-[#fbfbfe] via-[#faf8fc] to-[#f8fafc] rtl-dir">
       
-      {/* Dynamic Ambient Blur Background elements */}
-      <div className="absolute top-0 right-1/4 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl -z-10 animate-pulse"></div>
-      <div className="absolute bottom-0 left-10 w-96 h-96 bg-purple-900/10 rounded-full blur-3xl -z-10"></div>
+      {/* Background radial grid and ambient blur elements */}
+      <div className="absolute inset-0 bg-[radial-gradient(#9c27b00d_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none"></div>
+      <div className="absolute top-0 right-1/4 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl -z-10 pointer-events-none"></div>
+      <div className="absolute bottom-0 left-10 w-96 h-96 bg-purple-900/10 rounded-full blur-3xl -z-10 pointer-events-none"></div>
       
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
           
           {/* Right Side: Headlines, Search and trust points */}
-          <div className="lg:col-span-7 space-y-8 text-right">
+          <div className="lg:col-span-7 space-y-7 text-right">
             
-            {/* Glowing Tag Badge */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-purple-50 border border-purple-100 text-[#9c27b0] text-xs font-bold hover:scale-105 transition-transform">
-              <Sparkles className="w-3.5 h-3.5 text-[#9c27b0]" />
-              <span>سامانه نسل جدید خدمات اداری و ثبتی «امیران»</span>
+            {/* Live System Status Tag */}
+            <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white border border-purple-200/80 shadow-xs">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+              </span>
+              <span className="text-[11px] font-black text-purple-950">پیشخوان خدمات اداری و ثبتی آنلاین «امیران»</span>
+              <span className="text-[10px] bg-purple-100/70 text-purple-800 font-bold px-2 py-0.5 rounded-full">ثبت پرونده در ۴ گام</span>
             </div>
 
             {/* Typography paired Hero title */}
             <div className="space-y-4">
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 leading-tight tracking-tight">
-                دیگر نیاز به حضور در ادارات نیست؛ <br />
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 leading-[1.25] tracking-tight">
+                انجام خدمات اداری و ثبتی؛ <br />
                 <span className="bg-gradient-to-r from-purple-800 via-[#9c27b0] to-purple-600 bg-clip-text text-transparent">
-                  سریع، الکترونیکی و تماماً آنلاین
+                  سریع، قانونی و بدون نیاز به مراجعه حضوری
                 </span>
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 max-w-xl leading-relaxed font-medium">
-                دفتر پیشخوان اختصاصی شما در خانه. امیران اسناد و مشخصات شما را دریافت، صحت‌سنجی الکترونیکی انجام داده و فرآیندهای اداری را تماماً بر خط توسط کارشناسان حقوقی به سرانجام می‌رساند.
+              <p className="text-xs sm:text-sm text-slate-600 max-w-xl leading-relaxed font-medium">
+                ثبت آنلاین و پیگیری پرونده‌های اداری، مالیاتی و ثبتی توسط کارشناسان امیران؛ با کد رهگیری و اطلاع‌رسانی پیامکی در هر مرحله.
               </p>
             </div>
 
-            {/* Premium Search Bar with Glass effect */}
-            <div className="bg-white p-2 rounded-2xl shadow-xl shadow-purple-900/5 border border-purple-100 flex items-center max-w-xl">
-              <form onSubmit={handleSubmit} className="w-full flex">
+            {/* Prominent Search Bar directly in Hero */}
+            <form onSubmit={handleHeroSearchSubmit} className="space-y-2.5 max-w-xl">
+              <div className="relative flex items-center bg-white rounded-2xl border-2 border-purple-100 focus-within:border-[#9c27b0] focus-within:ring-4 focus-within:ring-purple-500/10 shadow-lg shadow-purple-900/5 transition-all p-1.5">
+                <Search className="w-5 h-5 text-purple-500 mr-3 shrink-0" />
                 <input
                   type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="جستجوی سریع خدمت اداری (مثال: کارت سوخت، سجام، اظهارنامه...)"
-                  className="w-full bg-transparent px-3 py-3 outline-none text-xs sm:text-sm text-slate-700 rtl-dir font-medium"
+                  value={heroSearchInput}
+                  onChange={(e) => setHeroSearchInput(e.target.value)}
+                  placeholder="جستجوی خدمت مورد نیاز (مثلاً: کارت سوخت، سجام، اظهارنامه مالیاتی، ثبت شرکت...)"
+                  className="w-full bg-transparent border-none outline-none py-2.5 px-2 text-xs sm:text-sm font-bold text-slate-800 placeholder:text-slate-400"
                 />
                 <button
                   type="submit"
-                  className="bg-[#9c27b0] hover:bg-purple-800 text-white font-bold px-5 py-3 rounded-xl transition-all text-xs flex items-center gap-2 shrink-0 cursor-pointer shadow-md shadow-purple-900/20"
+                  className="bg-[#9c27b0] hover:bg-purple-800 text-white font-black text-xs sm:text-sm px-5 py-2.5 rounded-xl transition-all shadow-md shadow-purple-900/15 shrink-0 flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Search className="w-4 h-4" />
-                  <span className="hidden sm:inline">جستجو</span>
+                  <span>جستجو</span>
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
-              </form>
-            </div>
+              </div>
+
+              {/* Quick Suggestion Tags */}
+              <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                <span className="text-[11px] font-bold text-slate-400 ml-1">خدمات پرتقاضا:</span>
+                {[
+                  'کارت سوخت المثنی',
+                  'ثبت نام سجام',
+                  'اظهارنامه مالیاتی',
+                  'تأسیس شرکت',
+                  'کارت بهداشت'
+                ].map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => handleQuickTagClick(tag)}
+                    className="bg-purple-50/80 hover:bg-purple-100 hover:text-purple-900 text-[#9c27b0] border border-purple-200/60 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer"
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </form>
 
             {/* Quick action triggers */}
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-3 pt-1">
               <button
                 onClick={onExplore}
-                className="px-5 py-3.5 bg-gradient-to-r from-purple-700 via-[#9c27b0] to-purple-800 hover:from-purple-800 hover:to-purple-900 text-white rounded-xl shadow-md shadow-purple-900/20 font-bold text-xs sm:text-sm transition-all flex items-center gap-2 cursor-pointer border border-purple-400/20"
+                className="px-5 py-3 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl shadow-md shadow-purple-900/15 font-bold text-xs sm:text-sm transition-all flex items-center gap-2 cursor-pointer"
               >
-                <span>مشاهده کاتالوگ خدمات اداری</span>
+                <span>مشاهده کاتالوگ جامع خدمات</span>
                 <ArrowLeft className="w-4 h-4" />
               </button>
               <a
                 href="#how-it-works"
-                className="px-5 py-3.5 bg-white hover:bg-purple-50/50 text-slate-700 rounded-xl border border-purple-100 font-bold text-xs sm:text-sm transition-all flex items-center gap-1.5"
+                className="px-5 py-3 bg-white hover:bg-purple-50 text-slate-700 rounded-xl border border-slate-200 font-bold text-xs sm:text-sm transition-all flex items-center gap-1.5 shadow-xs"
               >
-                <span>مراحل کاربری چیست؟</span>
+                <HelpCircle className="w-4 h-4 text-purple-600" />
+                <span>فرآیند انجام کار چگونه است؟</span>
               </a>
             </div>
 
-            {/* Simple Trust Signals */}
-            <div className="grid grid-cols-3 gap-4 pt-4 max-w-lg border-t border-purple-50">
+            {/* Trust Signals */}
+            <div className="grid grid-cols-3 gap-3 pt-3 max-w-lg border-t border-slate-200/80">
               <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#9c27b0]"></span>
-                <span className="text-[10px] sm:text-xs font-bold text-slate-600">اتصال به ثبت احوال و سجام</span>
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="text-[11px] font-bold text-slate-700">ورود امن با کد پیامکی</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#9c27b0]"></span>
-                <span className="text-[10px] sm:text-xs font-bold text-slate-600">پشتیبانی ۲۴ ساعته برخط</span>
+                <Clock className="w-4 h-4 text-[#9c27b0] shrink-0" />
+                <span className="text-[11px] font-bold text-slate-700">اطلاع‌رسانی پیامکی مراحل</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#9c27b0]"></span>
-                <span className="text-[10px] sm:text-xs font-bold text-slate-600">کارشناسان متخصص و مجرب</span>
+                <Award className="w-4 h-4 text-amber-600 shrink-0" />
+                <span className="text-[11px] font-bold text-slate-700">کارشناس اختصاصی هر پرونده</span>
               </div>
             </div>
 
@@ -115,95 +163,98 @@ export default function Hero({ services, onSearch, onExplore, onSelectService }:
             <div className="bg-white rounded-3xl border border-purple-100 shadow-xl shadow-purple-900/5 p-5 space-y-5 relative">
               
               {/* Badge for visual decoration */}
-              <div className="absolute -top-3 -left-3 bg-gradient-to-r from-purple-700 via-[#9c27b0] to-purple-800 text-white px-2.5 py-1 rounded-xl text-[9px] font-bold flex items-center gap-1 shadow-md">
-                <Sparkle className="w-3 h-3 fill-current animate-spin-slow" />
-                <span>شبیه‌ساز خدمات اداری</span>
+              <div className="absolute -top-3 -left-3 bg-gradient-to-r from-purple-700 via-[#9c27b0] to-purple-800 text-white px-3 py-1 rounded-xl text-[10px] font-bold flex items-center gap-1.5 shadow-md">
+                <Sparkles className="w-3.5 h-3.5 fill-current text-amber-300" />
+                <span>استعلام تعرفه و زمان</span>
               </div>
 
               {/* Tabs Switcher inside Showcase */}
-              <div className="flex bg-purple-50/60 p-1 rounded-xl">
+              <div className="flex bg-slate-100/80 p-1 rounded-2xl">
                 <button
+                  type="button"
                   onClick={() => setActiveTab('estimator')}
-                  className={`w-1/2 py-2 text-[11px] font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer
+                  className={`w-1/2 py-2.5 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer
                     ${activeTab === 'estimator' 
-                      ? 'bg-white text-[#9c27b0] shadow-sm border border-purple-100' 
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-white text-[#9c27b0] shadow-sm font-black' 
+                      : 'text-slate-600 hover:text-slate-900'
                     }
                   `}
                 >
-                  <Calculator className="w-3.5 h-3.5" />
-                  <span>محاسبه‌گر هزینه و زمان اداری</span>
+                  <Calculator className="w-4 h-4" />
+                  <span>محاسبه‌گر تعرفه و زمان</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setActiveTab('tracking')}
-                  className={`w-1/2 py-2 text-[11px] font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer
+                  className={`w-1/2 py-2.5 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer
                     ${activeTab === 'tracking' 
-                      ? 'bg-white text-[#9c27b0] shadow-sm border border-purple-100' 
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-white text-[#9c27b0] shadow-sm font-black' 
+                      : 'text-slate-600 hover:text-slate-900'
                     }
                   `}
                 >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>رهگیری زنده پرونده فرضی</span>
+                  <Clock className="w-4 h-4" />
+                  <span>رهگیری زنده پرونده</span>
                 </button>
               </div>
 
               {/* Tab 1: ESTIMATOR WIDGET */}
               {activeTab === 'estimator' && (
                 <div className="space-y-4 text-right animate-fade-in">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black text-slate-400 uppercase">انتخاب خدمت اداری جهت بررسی:</label>
-                    <select
-                      value={selectedServiceId}
-                      onChange={(e) => setSelectedServiceId(e.target.value)}
-                      className="w-full bg-purple-50/30 border border-purple-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:border-[#9c27b0]"
-                    >
-                      <option value="">-- یک خدمت اداری را انتخاب کنید --</option>
-                      {services.map(s => (
-                        <option key={s.id} value={s.id}>{s.title}</option>
-                      ))}
-                    </select>
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-700">انتخاب خدمت اداری جهت استعلام مشخصات:</label>
+                    <div className="relative">
+                      <select
+                        value={selectedService?.id || ''}
+                        onChange={(e) => setSelectedServiceId(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 hover:border-purple-300 focus:border-[#9c27b0] focus:bg-white rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 outline-none transition-all cursor-pointer"
+                      >
+                        {services.map(s => (
+                          <option key={s.id} value={s.id}>{s.title} ({s.category})</option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
-                  {selectedService ? (
+                  {selectedService && (
                     <div className="space-y-4">
                       {/* Grid representation */}
                       <div className="grid grid-cols-2 gap-3">
-                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-0.5">
-                          <span className="text-[9px] text-slate-400">هزینه قانونی نهایی:</span>
-                          <p className="text-xs font-bold text-slate-800">{formatPrice(selectedService.price)}</p>
+                        <div className="bg-purple-50/60 p-3 rounded-2xl border border-purple-100 space-y-1">
+                          <span className="text-[10px] font-bold text-purple-700">تعرفه قانونی مصوب:</span>
+                          <p className="text-sm font-black text-purple-950">{formatPrice(selectedService.price)}</p>
                         </div>
-                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-0.5">
-                          <span className="text-[9px] text-slate-400">میانگین مدت زمان تحویل:</span>
-                          <p className="text-xs font-bold text-slate-800">{formatNumber(selectedService.estCompletionDays)} روز کاری</p>
+                        <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1">
+                          <span className="text-[10px] font-bold text-slate-500">میانگین زمان تحویل:</span>
+                          <p className="text-sm font-black text-slate-800">{formatNumber(selectedService.estCompletionDays)} روز کاری</p>
                         </div>
                       </div>
 
                       {/* Documents list checklist */}
                       <div className="space-y-2">
-                        <span className="text-[10px] font-bold text-slate-400">مدارک هویتی اجباری مورد نیاز:</span>
-                        <div className="space-y-1 bg-slate-50/50 p-3 rounded-xl border border-slate-100">
-                          {selectedService.requiredDocuments.map((doc, idx) => (
-                            <div key={idx} className="flex items-center gap-1.5 text-[10px] text-slate-600 font-semibold">
-                              <CheckCircle className="w-3 h-3 text-emerald-500 shrink-0" />
+                        <span className="text-[11px] font-bold text-slate-700">مدارک هویتی الزامی مورد نیاز:</span>
+                        <div className="space-y-1.5 bg-slate-50 p-3 rounded-2xl border border-slate-200/70 max-h-36 overflow-y-auto">
+                          {(Array.isArray(selectedService.requiredDocuments) && selectedService.requiredDocuments.length > 0 
+                            ? selectedService.requiredDocuments 
+                            : ['کارت ملی هوشمند', 'شناسنامه متقاضی']
+                          ).map((doc, idx) => (
+                            <div key={idx} className="flex items-center gap-2 text-[11px] text-slate-700 font-semibold">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                               <span>{doc}</span>
                             </div>
                           ))}
                         </div>
                       </div>
 
-                                      {/* CTA within estimation */}
+                      {/* CTA within estimation */}
                       <button
+                        type="button"
                         onClick={() => onSelectService(selectedService)}
-                        className="w-full py-2.5 bg-[#9c27b0] hover:bg-purple-800 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-md shadow-purple-900/15 cursor-pointer"
+                        className="w-full py-3 bg-[#9c27b0] hover:bg-purple-800 text-white font-black rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-purple-900/15 cursor-pointer"
                       >
                         <span>ثبت فوری درخواست {selectedService.title}</span>
-                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <ArrowLeft className="w-4 h-4" />
                       </button>
-                    </div>
-                  ) : (
-                    <div className="py-10 text-center text-xs text-slate-400">
-                      لطفاً برای تخمین هزینه، مدارک و روزهای کاری، یکی از خدمات را از منوی بالا انتخاب کنید.
                     </div>
                   )}
                 </div>
@@ -212,44 +263,31 @@ export default function Hero({ services, onSearch, onExplore, onSelectService }:
               {/* Tab 2: TRACKING MOCKUP */}
               {activeTab === 'tracking' && (
                 <div className="space-y-4 text-right animate-fade-in">
-                  {/* Header metadata */}
-                  <div className="flex justify-between items-center pb-2.5 border-b border-slate-100">
-                    <div>
-                      <span className="text-[9px] text-slate-400 font-mono">درخواست شبیه‌سازی شده: AM-88902813</span>
-                      <h4 className="text-xs font-bold text-slate-800">کارت سوخت المثنی پژو ۲۰۷</h4>
-                    </div>
-                    <span className="bg-purple-50 text-[#9c27b0] border border-purple-100 px-2 py-0.5 rounded text-[9px] font-bold">در حال پردازش</span>
+                  
+                  {/* Tracking Search Input */}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={trackingCodeInput}
+                      onChange={(e) => setTrackingCodeInput(e.target.value)}
+                      placeholder="کد رهگیری پرونده"
+                      className="flex-1 bg-slate-50 border border-slate-200 focus:border-[#9c27b0] rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-800 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTrackingSearched(true)}
+                      className="bg-[#9c27b0] hover:bg-purple-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                    >
+                      استعلام
+                    </button>
                   </div>
 
-                  {/* Tracking Nodes */}
-                  <div className="space-y-3 relative border-r border-slate-100 pr-4 mr-1.5">
-                    {[
-                      { title: "ثبت پرونده و بارگذاری مدارک", date: "دیروز ۱۰:۰۰", desc: "مدارک شما تایید شده و به پلیس راهور انتقال یافت.", active: true },
-                      { title: "ارسال مدارک به ناجی (راهور)", date: "دیروز ۱۴:۳۰", desc: "پرونده تایید فنی اولیه راهور را دریافت نمود.", active: true },
-                      { title: "تایید اصالت سند و تخصیص پلاک", date: "امروز ۰۹:۱۵", desc: "پلاک تخصیص یافت، کارت در نوبت چاپ نهایی صادر کننده.", active: true, highlighted: true }
-                    ].map((step, idx) => (
-                      <div key={idx} className="relative text-xs">
-                        {/* Dot */}
-                        <span className={`absolute -right-[20.5px] top-1 w-2 h-2 rounded-full border border-white ring-2 ${step.highlighted ? 'bg-[#9c27b0] ring-purple-100' : 'bg-slate-300 ring-slate-100'}`}></span>
-                        <div className="space-y-0.5">
-                          <div className="flex justify-between font-bold text-[10.5px]">
-                            <span className={step.highlighted ? 'text-[#9c27b0]' : 'text-slate-800'}>{step.title}</span>
-                            <span className="text-[9px] text-slate-400 font-mono font-medium">{step.date}</span>
-                          </div>
-                          <p className="text-[10px] text-slate-400 leading-normal">{step.desc}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Operator conversation excerpt */}
-                  <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-2">
-                    <div className="flex items-center gap-1 text-[9px] text-slate-400 font-bold">
-                      <MessageCircle className="w-3.5 h-3.5 text-[#9c27b0]" />
-                      <span>آخرین گفتگو با کارشناس ارشد پرونده:</span>
-                    </div>
-                    <p className="text-[10px] text-slate-700 bg-white p-2 rounded-lg border border-slate-50 leading-relaxed font-semibold">
-                      "جناب رضایی، پلاک تایید شد. نیازی به پرکردن فرم اضافه در پلیس+۱۰ نیست. نسخه المثنی صادر شد و شماره بارکد مرسوله پستی تا ساعات آینده در همین بخش صادر خواهد شد."
+                  {/* Tracking result state */}
+                  <div className="bg-slate-50 rounded-2xl p-4 border border-purple-100 space-y-2 text-right">
+                    <MessageCircle className="w-5 h-5 text-[#9c27b0]" />
+                    <p className="text-xs text-slate-700 leading-relaxed font-medium">
+                      کد رهگیری پس از ثبت پرونده و پرداخت، از طریق پیامک برای شما ارسال می‌شود.
+                      با وارد کردن کد در همین بخش، وضعیت لحظه‌ای پرونده، مراحل انجام‌شده و پیام کارشناس را می‌بینید.
                     </p>
                   </div>
                 </div>
@@ -260,23 +298,23 @@ export default function Hero({ services, onSearch, onExplore, onSelectService }:
 
         </div>
 
-        {/* Dynamic Stats Row with premium grid styles */}
-        <div className="max-w-4xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-6 pt-12 mt-12 border-t border-slate-200/60 text-center">
-          <div className="space-y-0.5">
-            <p className="text-2xl sm:text-3xl font-black bg-gradient-to-r from-purple-800 to-[#9c27b0] bg-clip-text text-transparent">{formatNumber("145000")}+</p>
-            <p className="text-[10px] sm:text-xs font-bold text-slate-400">پرونده موفق برون‌سپاری شده</p>
+        {/* Concrete, honest facts — no invented numbers */}
+        <div className="max-w-5xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 pt-12 mt-12 border-t border-slate-200/80 text-center">
+          <div className="bg-white p-4 rounded-2xl border border-purple-50 shadow-xs space-y-1">
+            <p className="text-2xl sm:text-3xl font-black bg-gradient-to-r from-purple-800 to-[#9c27b0] bg-clip-text text-transparent">آنلاین</p>
+            <p className="text-xs font-bold text-slate-600">ثبت پرونده بدون مراجعه حضوری</p>
           </div>
-          <div className="space-y-0.5">
-            <p className="text-2xl sm:text-3xl font-black bg-gradient-to-r from-purple-800 to-[#9c27b0] bg-clip-text text-transparent">{formatNumber("45")}</p>
-            <p className="text-[10px] sm:text-xs font-bold text-slate-400">خدمت فعال دولتی و ثبتی</p>
+          <div className="bg-white p-4 rounded-2xl border border-purple-50 shadow-xs space-y-1">
+            <p className="text-2xl sm:text-3xl font-black bg-gradient-to-r from-purple-800 to-[#9c27b0] bg-clip-text text-transparent">پیامکی</p>
+            <p className="text-xs font-bold text-slate-600">اطلاع از هر تغییر وضعیت پرونده</p>
           </div>
-          <div className="space-y-0.5">
-            <p className="text-2xl sm:text-3xl font-black bg-gradient-to-r from-purple-800 to-[#9c27b0] bg-clip-text text-transparent">{formatNumber("10")}</p>
-            <p className="text-[10px] sm:text-xs font-bold text-slate-400">دقیقه میانگین زمان ثبت نام</p>
+          <div className="bg-white p-4 rounded-2xl border border-purple-50 shadow-xs space-y-1">
+            <p className="text-2xl sm:text-3xl font-black bg-gradient-to-r from-purple-800 to-[#9c27b0] bg-clip-text text-transparent">شفاف</p>
+            <p className="text-xs font-bold text-slate-600">تعرفه هر خدمت، پیش از پرداخت</p>
           </div>
-          <div className="space-y-0.5">
-            <p className="text-2xl sm:text-3xl font-black bg-gradient-to-r from-purple-800 to-[#9c27b0] bg-clip-text text-transparent">{formatNumber("99.8")}%</p>
-            <p className="text-[10px] sm:text-xs font-bold text-slate-400">رضایت و اعتماد کامل کاربران</p>
+          <div className="bg-white p-4 rounded-2xl border border-purple-50 shadow-xs space-y-1">
+            <p className="text-2xl sm:text-3xl font-black bg-gradient-to-r from-purple-800 to-[#9c27b0] bg-clip-text text-transparent">پاسخ‌گو</p>
+            <p className="text-xs font-bold text-slate-600">چت مستقیم با کارشناس پرونده</p>
           </div>
         </div>
 

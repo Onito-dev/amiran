@@ -8,6 +8,10 @@ export interface User {
   lastName: string;
   role: UserRole;
   dateJoined: string;
+  walletBalance?: number;
+  nationalId?: string;
+  address?: string;
+  postalCode?: string;
 }
 
 export interface DynamicFormField {
@@ -68,6 +72,17 @@ export interface Invoice {
   status: 'paid' | 'unpaid';
   created_at: string;
   paid_at?: string;
+  refunded?: boolean;
+  refunded_at?: string;
+  paymentMethod?: 'gateway' | 'wallet';
+}
+
+export interface Review {
+  rating: number; // 1 to 5
+  reviewText: string;
+  speedRating?: number; // 1 to 5
+  accuracyRating?: number; // 1 to 5
+  created_at: string;
 }
 
 export interface ServiceRequest {
@@ -86,6 +101,16 @@ export interface ServiceRequest {
   messages: Message[];
   invoice?: Invoice;
   paymentTrackingCode?: string;
+  finalDocument?: {
+    name: string;
+    url: string;
+    fileType: string;
+    size: string;
+    issuedAt: string;
+    documentType?: string;
+    certNumber?: string;
+  };
+  review?: Review;
   created_at: string;
   updated_at: string;
 }
