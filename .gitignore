@@ -12,3 +12,6 @@ coverage/
 
 # Unused builder scaffolding containing an API key
 firebase-applet-config.json
+
+# Embedded postgres data (local dev database)
+.pgdata/

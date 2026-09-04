@@ -112,6 +112,11 @@ export default function App() {
     }
   };
 
+  // Load public catalog data once on mount — guests must see services too
+  useEffect(() => {
+    fetchData();
+  }, []);
+
   // Restore session on page load (persists login across refreshes)
   useEffect(() => {
     const restoreSession = async () => {
@@ -122,7 +127,6 @@ export default function App() {
           const data = await res.json();
           if (data.user) {
             setCurrentUser(data.user);
-            await fetchData();
           }
         } else {
           setToken(null);

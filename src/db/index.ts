@@ -7,9 +7,12 @@ const { Pool } = pkg;
 export const createPool = () => {
   const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.NEON_DATABASE_URL;
 
+  // client_encoding must be UTF-8: on machines with a non-UTF-8 OS locale
+  // (e.g. WIN1256 on Persian Windows), Persian text fails to insert otherwise.
   if (connectionString) {
     return new Pool({
       connectionString,
+      client_encoding: 'utf8',
       ssl: connectionString.includes('localhost') ? false : { rejectUnauthorized: false },
       connectionTimeoutMillis: 15000,
     });
@@ -20,6 +23,7 @@ export const createPool = () => {
     user: process.env.SQL_USER,
     password: process.env.SQL_PASSWORD,
     database: process.env.SQL_DB_NAME,
+    client_encoding: 'utf8',
     connectionTimeoutMillis: 15000,
   });
 };
