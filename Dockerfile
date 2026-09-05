@@ -1,30 +1,25 @@
-# Dockerfile for Django (Production)
-FROM python:3.11-slim
+# Amiran — production container (Coolify-compatible)
+# Build: npm run build  → dist/ (frontend) + dist/server.cjs (API server)
+# Run:   node dist/server.cjs  (listens on $PORT, default 3000)
 
-# Set environment variables
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
-
+FROM node:22-alpine AS builder
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libpq-dev \
-    gettext \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+RUN npm ci
 
-# Install dependencies
-COPY requirements.txt /app/
-RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+RUN npm run build
 
-# Copy project files
-COPY . /app/
+FROM node:22-alpine
+WORKDIR /app
+ENV NODE_ENV=production
 
-# Collect static files and compile translations
-# RUN python manage.py collectstatic --noinput
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
-EXPOSE 8000
+COPY --from=builder /app/dist ./dist
 
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3"]
+# PORT is provided by Coolify at runtime; dotenv loads .env if present
+EXPOSE 3000
+CMD ["node", "dist/server.cjs"]
