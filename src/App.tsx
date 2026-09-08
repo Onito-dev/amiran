@@ -14,7 +14,7 @@ const DashboardAdmin = lazy(() => import('./components/DashboardAdmin.js'));
 import { User, Service, ServiceRequest, Notification } from './types.js';
 import { getJalaliDate, formatNumber, formatPrice } from './utils/jalali.js';
 import { apiFetch, getToken, setToken } from './utils/api.js';
-import { 
+import {
   ShieldCheck, HelpCircle, ChevronDown, Award, Users, Star, Info, MessageSquare,
   Clock, CheckCircle2, FileText, UploadCloud, CreditCard, ArrowLeft, ArrowRight,
   Lock, Sparkles, Building2, PhoneCall, Check, ExternalLink, Shield, FileCheck,
@@ -26,7 +26,7 @@ export default function App() {
   const [services, setServices] = useState<Service[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
-  
+
   // Navigation & selection
   const [activeView, setActiveView] = useState<'home' | 'catalog' | 'service-detail' | 'request-wizard' | 'dashboard'>('home');
   const [previousView, setPreviousView] = useState<'home' | 'catalog'>('home');
@@ -218,7 +218,7 @@ export default function App() {
 
   const handleLogout = () => {
     // Revoke the server-side session, then clear local state
-    apiFetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => {});
+    apiFetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => { });
     setToken(null);
     setCurrentUser(null);
     setRequests([]);
@@ -338,7 +338,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#fafafa] text-gray-900 font-sans flex flex-col justify-between">
-      
+
       {/* 1. Header Navigation */}
       <Navbar
         currentUser={currentUser}
@@ -359,417 +359,444 @@ export default function App() {
             <div className="w-10 h-10 border-4 border-purple-200 border-t-[#9c27b0] rounded-full animate-spin"></div>
           </div>
         }>
-        
-        {activeView === 'home' && (
-          <div className="space-y-4">
-            <Hero
-              services={services}
-              onSearch={(term) => {
-                setSearchTerm(term);
-                navigateTo('catalog');
-              }}
-              onExplore={() => {
-                navigateTo('catalog');
-              }}
-              onSelectService={handleSelectService}
-            />
 
-            <ServiceCatalog
-              services={services}
-              categories={categories}
-              onSelectService={handleSelectService}
-              searchTerm={searchTerm}
-            />
+          {activeView === 'home' && (
+            <div className="space-y-4">
+              <Hero
+                services={services}
+                onSearch={(term) => {
+                  setSearchTerm(term);
+                  navigateTo('catalog');
+                }}
+                onExplore={() => {
+                  navigateTo('catalog');
+                }}
+                onSelectService={handleSelectService}
+              />
 
-            {/* Quick Tracking Section */}
-            <section className="bg-gradient-to-b from-slate-50 to-white py-14 border-t border-b border-slate-200/80 rtl-dir text-right" id="quick-tracking">
-              <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-                <div className="text-center space-y-2">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100/70 text-purple-900 text-xs font-bold">
-                    <Clock className="w-3.5 h-3.5 text-[#9c27b0]" />
-                    <span>استعلام برخط بدون نیاز به ورود به سیستم</span>
-                  </div>
-                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900">سامانه استعلام و رهگیری مستقیم پرونده</h2>
-                  <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto font-medium">
-                    کد پیگیری پرونده خود را وارد کنید تا آخرین وضعیت اقدام، تاییدیه ارگان مربوطه و گزارش کارشناس را مشاهده نمایید.
-                  </p>
-                </div>
+              <ServiceCatalog
+                services={services}
+                categories={categories}
+                onSelectService={handleSelectService}
+                searchTerm={searchTerm}
+              />
 
-                {/* Tracker Search Form */}
-                <div className="bg-white p-4 sm:p-6 rounded-3xl border border-purple-100 shadow-xl shadow-purple-900/5 space-y-4">
-                  <div className="flex flex-col sm:flex-row gap-3">
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-purple-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={homeTrackingCode}
-                        onChange={(e) => setHomeTrackingCode(e.target.value)}
-                        placeholder="کد رهگیری پرونده را وارد کنید..."
-                        className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white rounded-2xl pr-10 pl-4 py-3 text-xs sm:text-sm font-bold text-slate-800 outline-none transition-all font-mono"
-                      />
+              {/* Quick Tracking Section */}
+              <section className="bg-gradient-to-b from-slate-50 via-purple-50/20 to-white py-14 md:py-20 border-t border-b border-purple-100/70 rtl-dir text-right" id="quick-tracking">
+                <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+                  <div className="text-center space-y-2.5">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-900 text-xs font-black border border-purple-200">
+                      <Clock className="w-3.5 h-3.5 text-[#9c27b0]" />
+                      <span>استعلام برخط بدون نیاز به ورود به سیستم</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleHomeTrackingSearch()}
-                      className="bg-[#9c27b0] hover:bg-purple-800 text-white font-black text-xs sm:text-sm px-6 py-3 rounded-2xl transition-all shadow-md shadow-purple-900/15 flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-                    >
-                      <Search className="w-4 h-4" />
-                      <span>استعلام فوری پرونده</span>
-                    </button>
+                    <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                      سامانه استعلام و پیگیری مستقیم پرونده
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto font-medium leading-relaxed">
+                      کد پیگیری پرونده خود را وارد کنید تا آخرین وضعیت اقدام، تاییدیه ارگان مربوطه و یادداشت کارشناس ارشد را بدون نیاز به ورود مشاهده نمایید.
+                    </p>
                   </div>
 
-                  {/* Hint: tracking codes are issued via SMS after submission */}
-                  <p className="text-[11px] font-bold text-slate-500 pt-1">
-                    کد رهگیری پس از ثبت پرونده از طریق پیامک برای شما ارسال می‌شود.
-                  </p>
-
-                  {/* Tracking Result View */}
-                  {homeTrackingSearched && (
-                    <div className="pt-4 border-t border-slate-100 animate-fade-in">
-                      {homeTrackingResult ? (
-                        <div className="bg-slate-50 rounded-2xl p-5 border border-purple-100 space-y-4">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-mono font-bold text-purple-700 bg-purple-100 px-2.5 py-0.5 rounded-lg">
-                                  {homeTrackingResult.trackingCode}
-                                </span>
-                                <span className="text-xs font-black text-slate-900">{homeTrackingResult.serviceTitle}</span>
-                              </div>
-                              <p className="text-[11px] text-slate-500 mt-1">متقاضی: {homeTrackingResult.customerName} | تاریخ ثبت: {homeTrackingResult.submittedAt}</p>
-                            </div>
-                            <span className="self-start sm:self-auto bg-purple-100 text-purple-900 border border-purple-200 px-3 py-1 rounded-full text-xs font-black">
-                              {homeTrackingResult.status === 'completed' ? 'تکمیل شده' : 'در حال بررسی کارشناسی'}
-                            </span>
-                          </div>
-
-                          {/* Timeline Progress */}
-                          <div className="space-y-3">
-                            <span className="text-xs font-bold text-slate-700">مراحل پیشرفت پرونده:</span>
-                            <div className="space-y-2 border-r-2 border-purple-200 pr-4 mr-2">
-                              {homeTrackingResult.timeline?.map((t, idx) => (
-                                <div key={idx} className="relative text-xs">
-                                  <span className={`absolute -right-[23px] top-0.5 w-3 h-3 rounded-full border-2 border-white ring-2 ${t.done ? 'bg-emerald-500 ring-emerald-100' : 'bg-purple-600 ring-purple-100 animate-pulse'}`}></span>
-                                  <div className="flex justify-between font-bold">
-                                    <span className={t.done ? 'text-slate-800' : 'text-[#9c27b0]'}>{t.phase}</span>
-                                    <span className="text-[10px] text-slate-400 font-mono">{t.timestamp}</span>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-
-                          {/* Notes if any */}
-                          {homeTrackingResult.notes && (
-                            <div className="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-1">
-                              <span className="text-[11px] font-bold text-purple-800">گزارش آخرین وضعیت از سوی کارشناس:</span>
-                              <p className="text-slate-700 leading-relaxed font-medium">{homeTrackingResult.notes}</p>
-                            </div>
-                          )}
-
-                          <div className="flex justify-end pt-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (currentUser) {
-                                  navigateTo('dashboard');
-                                } else {
-                                  setShowAuthModal(true);
-                                }
-                              }}
-                              className="text-xs font-bold text-[#9c27b0] hover:text-purple-800 flex items-center gap-1 cursor-pointer"
-                            >
-                              <span>مشاهده پرونده کامل در پنل کاربری</span>
-                              <ArrowLeft className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="text-center py-6 text-slate-500 space-y-2">
-                          <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
-                          <p className="text-xs font-bold text-slate-800">پرونده‌ای با کد وارد شده یافت نشد</p>
-                          <p className="text-[11px] text-slate-500">لطفاً از صحت کد رهگیری اطمینان حاصل کنید یا با پشتیبانی تماس بگیرید.</p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                </div>
-              </div>
-            </section>
-
-            {/* Why Choose Amiran Section (4 Value Pillars) */}
-            <section className="py-16 bg-white rtl-dir text-right">
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-                <div className="text-center space-y-3">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 text-purple-700 text-xs font-bold">
-                    <Award className="w-3.5 h-3.5" />
-                    <span>مزایای پیشخوان امیران</span>
-                  </div>
-                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">چرا امور اداری خود را به امیران بسپارید؟</h2>
-                  <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto font-medium">
-                    ثبت پرونده آنلاین، پیگیری شفاف و پاسخگویی مشخص؛ بدون ادعاهای اغراق‌آمیز.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {[
-                    {
-                      icon: ShieldCheck,
-                      title: "پیگیری تخصصی پرونده",
-                      desc: "هر پرونده به یک کارشناس اختصاص می‌یابد که مراحل اداری آن را تا انتها پیگیری می‌کند.",
-                      color: "text-purple-600 bg-purple-50 border-purple-100"
-                    },
-                    {
-                      icon: Clock,
-                      title: "بدون صف و تردد",
-                      desc: "ثبت پرونده از خانه یا محل کار، بدون رفت‌وآمد به سازمان‌ها و دفاتر.",
-                      color: "text-blue-600 bg-blue-50 border-blue-100"
-                    },
-                    {
-                      icon: Lock,
-                      title: "حریم خصوصی مدارک",
-                      desc: "مدارک شما در پرونده ذخیره می‌شود و فقط شما و کارشناس پرونده به آن دسترسی دارید.",
-                      color: "text-emerald-600 bg-emerald-50 border-emerald-100"
-                    },
-                    {
-                      icon: PhoneCall,
-                      title: "اطلاع‌رسانی و چت",
-                      desc: "با هر تغییر وضعیت پرونده پیامک می‌گیرید و در کارتابل می‌توانید مستقیماً با کارشناس گفتگو کنید.",
-                      color: "text-amber-600 bg-amber-50 border-amber-100"
-                    }
-                  ].map((feat, idx) => (
-                    <div key={idx} className="bg-slate-50/70 p-6 rounded-3xl border border-slate-200/80 space-y-3.5 hover:border-purple-300 hover:bg-white transition-all shadow-xs">
-                      <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${feat.color}`}>
-                        <feat.icon className="w-6 h-6" />
+                  {/* Tracker Search Form */}
+                  <div className="bg-white p-5 sm:p-7 rounded-3xl border border-purple-100/90 shadow-xl shadow-purple-900/5 space-y-4">
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <div className="relative flex-1">
+                        <Search className="w-4 h-4 text-purple-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={homeTrackingCode}
+                          onChange={(e) => setHomeTrackingCode(e.target.value)}
+                          placeholder="کد پیگیری پرونده را وارد کنید (مثال: AMR-1001)..."
+                          className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white rounded-2xl pr-10 pl-4 py-3 text-xs sm:text-sm font-bold text-slate-800 outline-none transition-all font-mono"
+                        />
                       </div>
-                      <h3 className="text-sm font-black text-slate-900">{feat.title}</h3>
-                      <p className="text-xs text-slate-600 leading-relaxed font-medium">{feat.desc}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            {/* How It Works Section */}
-            <section className="bg-slate-50/60 py-16 border-t border-b border-slate-200/80 rtl-dir text-right" id="how-it-works">
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-                <div className="text-center space-y-3">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100/70 text-purple-900 text-xs font-bold">
-                    <Sparkles className="w-3.5 h-3.5 text-[#9c27b0]" />
-                    <span>ساده، شفاف و بدون ابهام</span>
-                  </div>
-                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">فرآیند ۴ مرحله‌ای دریافت خدمات در امیران</h2>
-                  <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto font-medium">
-                    تنها با طی ۴ گام مشخص، درخواست شما در مراجع قانونی ثبت شده و پرونده به دست کارشناس ارشد سپرده می‌شود.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {[
-                    { 
-                      step: "۱", 
-                      icon: FileText,
-                      title: "انتخاب خدمت و تکمیل فرم", 
-                      desc: "خدمت مورد نظر را از کاتالوگ انتخاب کرده و اطلاعات لازم را در فرم هوشمند ثبت کنید." 
-                    },
-                    { 
-                      step: "۲", 
-                      icon: UploadCloud,
-                      title: "بارگذاری امن مدارک هویتی", 
-                      desc: "تصویر مدارک مشخص شده (کارت ملی، شناسنامه یا اسناد ملکی) را به سادگی آپلود فرمایید." 
-                    },
-                    { 
-                      step: "۳", 
-                      icon: CreditCard,
-                      title: "پرداخت قانونی تعرفه", 
-                      desc: "هزینه دولتی و حق‌العمل کارگزاری را از طریق درگاه پرداخت بانکی شاپرک پرداخت نمایید." 
-                    },
-                    { 
-                      step: "۴", 
-                      icon: CheckCircle2,
-                      title: "پیگیری لحظه‌ای و تحویل اسناد", 
-                      desc: "مراحل کار را با کد رهگیری اختصاصی رصد کرده و خروجی رسمی پرونده را از کارتابل دریافت کنید." 
-                    }
-                  ].map((item, idx) => (
-                    <div key={idx} className="bg-white p-6 rounded-3xl border border-slate-200/80 space-y-4 hover:border-purple-300 hover:shadow-md transition-all">
-                      <div className="flex items-center justify-between">
-                        <div className="w-10 h-10 rounded-2xl bg-purple-50 text-[#9c27b0] border border-purple-100 flex items-center justify-center">
-                          <item.icon className="w-5 h-5" />
-                        </div>
-                        <span className="w-7 h-7 rounded-full bg-gradient-to-r from-purple-800 to-[#9c27b0] text-white text-xs font-black flex items-center justify-center font-mono">
-                          {item.step}
-                        </span>
-                      </div>
-                      <h3 className="text-sm font-black text-slate-900">{item.title}</h3>
-                      <p className="text-xs text-slate-600 leading-relaxed font-medium">{item.desc}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            {/* Security & payment facts — honest, no claimed certifications */}
-            <section className="bg-white py-12 border-b border-slate-200/80 rtl-dir text-right">
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-2">
-                    <Lock className="w-7 h-7 text-[#9c27b0] mx-auto" />
-                    <h4 className="text-xs font-black text-slate-900">ارتباط امن</h4>
-                    <p className="text-[11px] text-slate-500 font-medium">کل ترافیک سایت روی HTTPS رمزنگاری می‌شود</p>
-                  </div>
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-2">
-                    <ShieldCheck className="w-7 h-7 text-emerald-600 mx-auto" />
-                    <h4 className="text-xs font-black text-slate-900">احراز هویت پیامکی</h4>
-                    <p className="text-[11px] text-slate-500 font-medium">ورود تنها با کد یکبارمصرف به شماره خودتان</p>
-                  </div>
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-2">
-                    <CreditCard className="w-7 h-7 text-blue-600 mx-auto" />
-                    <h4 className="text-xs font-black text-slate-900">پرداخت بانکی</h4>
-                    <p className="text-[11px] text-slate-500 font-medium">پرداخت تعرفه از طریق درگاه بانکی زرین‌پال</p>
-                  </div>
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-2">
-                    <FileCheck className="w-7 h-7 text-amber-600 mx-auto" />
-                    <h4 className="text-xs font-black text-slate-900">مدارک محرمانه</h4>
-                    <p className="text-[11px] text-slate-500 font-medium">دسترسی به مدارک فقط برای شما و کارشناس پرونده</p>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* General FAQ accordion section */}
-            <section className="py-16 bg-slate-50/50 rtl-dir text-right" id="faq">
-              <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-                <div className="text-center space-y-2">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 text-purple-700 text-xs font-bold">
-                    <HelpCircle className="w-3.5 h-3.5" />
-                    <span>راهنمای کامل</span>
-                  </div>
-                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">پاسخ به سوالات پرتکرار کاربران</h2>
-                  <p className="text-xs sm:text-sm text-slate-600 font-medium">هر آنچه باید درباره پشتیبانی قانونی، مدارک و نحوه رهگیری در امیران بدانید.</p>
-                </div>
-
-                <div className="space-y-3.5">
-                  {[
-                    { 
-                      q: "امیران چه کارهایی را انجام می‌دهد و چه کارهایی را انجام نمی‌دهد؟", 
-                      a: "امیران یک دفتر خدمات الکترونیکی است که فرآیند ثبت و پیگیری پرونده‌های اداری، ثبتی و مالیاتی را آنلاین انجام می‌دهد. تصمیم نهایی هر پرونده همیشه با مرجع رسمی (مالیات، ثبت شرکت‌ها، راهور و...) است و هیچ واسطه‌ای نمی‌تواند آن را تضمین کند؛ کاری که ما انجام می‌دهیم، صحت و سرعت انجام مراحل پیش از آن است." 
-                    },
-                    { 
-                      q: "ثبت درخواست چند دقیقه طول می‌کشد؟", 
-                      a: "تکمیل فرم و بارگذاری مدارک برای اکثر خدمات کمتر از ۱۰ دقیقه طول می‌کشد. پس از ثبت، وضعیت پرونده در هر مرحله با پیامک به شما اطلاع داده می‌شود و می‌توانید با کد رهگیری، جزئیات کامل را ببینید." 
-                    },
-                    { 
-                      q: "در صورت نقص در مدارک، چه اتفاقی می‌افتد؟", 
-                      a: "کارشناس پرونده پس از بررسی، مورد نقص را در کارتابل ثبت می‌کند و از طریق اعلان به شما اطلاع می‌دهد. می‌توانید بدون پرداخت هزینه اضافی، مدرک اصلاح‌شده را مجدداً بارگذاری کنید تا روند پرونده ادامه پیدا کند." 
-                    },
-                    { 
-                      q: "اگر پرونده انجام نشود، وجه پرداختی چه می‌شود؟", 
-                      a: "اگر پرونده پیش از شروع اقدامات اداری لغو شود یا توسط مرجع مربوطه رد شود، مبلغ پرداختی مطابق قوانین خدمات به کیف پول حساب شما بازگردانده می‌شود و در کارتابل قابل مشاهده است. جزئیات دقیق استرداد در قوانین و مقررات آمده است." 
-                    }
-                  ].map((faq, idx) => (
-                    <div key={idx} className="bg-white border border-slate-200 rounded-2xl overflow-hidden transition-all shadow-xs">
                       <button
                         type="button"
-                        onClick={() => toggleFaq(idx)}
-                        className="w-full flex justify-between items-center px-6 py-4.5 font-black text-slate-800 text-xs sm:text-sm hover:bg-purple-50/50 transition-colors text-right cursor-pointer"
+                        onClick={() => handleHomeTrackingSearch()}
+                        className="bg-[#9c27b0] hover:bg-purple-800 text-white font-black text-xs sm:text-sm px-6 py-3 rounded-2xl transition-all shadow-md shadow-purple-900/15 flex items-center justify-center gap-2 shrink-0 cursor-pointer"
                       >
-                        <span>{faq.q}</span>
-                        <ChevronDown className={`w-4 h-4 text-purple-600 transition-transform shrink-0 mr-2 ${faqOpen[idx] ? 'rotate-180' : ''}`} />
+                        <Search className="w-4 h-4" />
+                        <span>استعلام وضعیت پرونده</span>
                       </button>
-                      {faqOpen[idx] && (
-                        <div className="px-6 pb-5 pt-1 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 font-medium">
-                          {faq.a}
-                        </div>
-                      )}
                     </div>
-                  ))}
-                </div>
 
-                {/* Direct Support Card */}
-                <div className="bg-gradient-to-r from-purple-900 to-[#9c27b0] text-white p-6 rounded-3xl flex flex-col sm:flex-row items-center justify-between gap-4 shadow-lg shadow-purple-900/10">
-                  <div className="space-y-1 text-center sm:text-right">
-                    <h3 className="text-sm font-black">نیاز به راهنمایی بیشتر یا مشاوره پرونده خاص دارید؟</h3>
-                    <p className="text-xs text-purple-100 font-medium">کارشناسان پیشخوان امیران در تمامی ساعات کاری آماده پاسخگویی به سوالات شما هستند.</p>
+                    <p className="text-[11px] font-bold text-slate-500 pt-0.5">
+                      کد رهگیری اختصاصی پس از ثبت پرونده از طریق پیامک برای شماره همراه متقاضی ارسال می‌شود.
+                    </p>
+
+                    {/* Tracking Result View */}
+                    {homeTrackingSearched && (
+                      <div className="pt-5 border-t border-slate-100">
+                        {homeTrackingResult ? (
+                          <div className="bg-gradient-to-br from-purple-50/40 via-white to-slate-50 rounded-2xl p-5 sm:p-6 border border-purple-200/80 space-y-5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-purple-100">
+                              <div>
+                                <div className="flex items-center gap-2.5 flex-wrap">
+                                  <span className="text-xs font-mono font-black text-purple-700 bg-purple-100 px-3 py-1 rounded-lg border border-purple-200">
+                                    {homeTrackingResult.trackingCode}
+                                  </span>
+                                  <span className="text-sm font-black text-slate-900">{homeTrackingResult.serviceTitle}</span>
+                                </div>
+                                <p className="text-[11px] text-slate-500 font-medium mt-1.5">
+                                  متقاضی: <strong className="text-slate-700">{homeTrackingResult.customerName}</strong> | تاریخ ثبت: {homeTrackingResult.submittedAt}
+                                </p>
+                              </div>
+                              <span className={`self-start sm:self-auto px-3.5 py-1.5 rounded-full text-xs font-black border ${homeTrackingResult.status === 'completed'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-purple-100 text-purple-900 border-purple-200'
+                                }`}>
+                                {homeTrackingResult.status === 'completed' ? 'تکمیل شده و تحویل اسناد' : 'در حال بررسی کارشناسی'}
+                              </span>
+                            </div>
+
+                            {/* Timeline Progress */}
+                            <div className="space-y-3">
+                              <span className="text-xs font-black text-slate-800">مراحل و وضعیت پیشرفت پرونده:</span>
+                              <div className="space-y-3 border-r-2 border-purple-200 pr-4 mr-2">
+                                {homeTrackingResult.timeline?.map((t, idx) => (
+                                  <div key={idx} className="relative text-xs">
+                                    <span className={`absolute -right-[23px] top-1 w-3.5 h-3.5 rounded-full border-2 border-white ring-2 ${t.done ? 'bg-emerald-500 ring-emerald-100' : 'bg-purple-600 ring-purple-100 animate-pulse'
+                                      }`}></span>
+                                    <div className="flex justify-between font-bold">
+                                      <span className={t.done ? 'text-slate-800' : 'text-[#9c27b0] font-black'}>{t.phase}</span>
+                                      <span className="text-[10px] text-slate-400 font-mono">{t.timestamp}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Notes if any */}
+                            {homeTrackingResult.notes && (
+                              <div className="bg-white p-4 rounded-xl border border-purple-100/90 text-xs space-y-1.5 shadow-2xs">
+                                <span className="text-[11px] font-black text-purple-900 block">گزارش آخرین وضعیت از سوی کارشناس:</span>
+                                <p className="text-slate-700 leading-relaxed font-medium">{homeTrackingResult.notes}</p>
+                              </div>
+                            )}
+
+                            <div className="flex justify-end pt-2 border-t border-purple-100/60">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (currentUser) {
+                                    navigateTo('dashboard');
+                                  } else {
+                                    setShowAuthModal(true);
+                                  }
+                                }}
+                                className="text-xs font-black text-[#9c27b0] hover:text-purple-800 flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <span>مشاهده پرونده کامل و چت با کارشناس در پنل کاربری</span>
+                                <ArrowLeft className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-center py-8 text-slate-500 space-y-2 bg-slate-50 rounded-2xl border border-slate-200/80">
+                            <AlertCircle className="w-9 h-9 text-rose-500 mx-auto" />
+                            <p className="text-xs font-black text-slate-800">پرونده‌ای با کد وارد شده یافت نشد</p>
+                            <p className="text-[11px] text-slate-500 max-w-sm mx-auto">
+                              لطفاً از صحت کد رهگیری اطمینان حاصل نمایید یا با کارشناسان پشتیبانی تماس حاصل فرمایید.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                   </div>
-                  <a
-                    href="tel:02188990011"
-                    className="px-5 py-2.5 bg-white text-[#9c27b0] hover:bg-purple-50 rounded-xl text-xs font-black transition-all shrink-0 flex items-center gap-2 shadow-xs"
-                  >
-                    <PhoneCall className="w-4 h-4" />
-                    <span>تماس مستقیم: ۰۲۱-۸۸۹۹۰۰۱۱</span>
-                  </a>
                 </div>
+              </section>
 
-              </div>
-            </section>
+              {/* How It Works Section (Connected 4-Step Process) */}
+              <section className="bg-white py-16 md:py-20 border-b border-slate-200/80 rtl-dir text-right" id="how-it-works">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
+                  <div className="text-center space-y-3">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 text-[#9c27b0] text-xs font-black border border-purple-100">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>ساده، شفاف و قانونی</span>
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                      فرآیند ۴ مرحله‌ای دریافت خدمات در امیران
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto font-medium">
+                      تنها با طی ۴ گام کوتاه، درخواست شما ثبت شده و مراحل آن توسط کارشناس معین پرونده پیگیری می‌شود.
+                    </p>
+                  </div>
 
-          </div>
-        )}
+                  <div className="relative">
+                    {/* Desktop connecting track line */}
+                    <div className="hidden lg:block absolute top-1/2 right-12 left-12 h-0.5 bg-gradient-to-l from-purple-200 via-purple-300 to-purple-200 -translate-y-6 z-0"></div>
 
-        {activeView === 'catalog' && (
-          <ServiceCatalogPage
-            services={services}
-            categories={categories}
-            onSelectService={(s) => navigateTo('service-detail', s)}
-            onStartRequest={handleStartRequestWizard}
-            onBackToHome={() => navigateTo('home')}
-            isLoggedIn={currentUser !== null}
-            onOpenAuth={() => setShowAuthModal(true)}
-          />
-        )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 relative z-10">
+                      {[
+                        {
+                          step: "۱",
+                          icon: FileText,
+                          title: "انتخاب خدمت و تکمیل فرم",
+                          desc: "خدمت اداری یا ثبتی مورد نظر را انتخاب کرده و اطلاعات فرم هوشمند را تکمیل کنید."
+                        },
+                        {
+                          step: "۲",
+                          icon: UploadCloud,
+                          title: "بارگذاری امن مدارک هویتی",
+                          desc: "تصویر مدارک مشخص‌شده (کارت ملی، شناسنامه یا اسناد ثبتی) را با تلفن همراه یا اسکن بارگذاری فرمایید."
+                        },
+                        {
+                          step: "۳",
+                          icon: CreditCard,
+                          title: "پرداخت قانونی تعرفه مصوب",
+                          desc: "هزینه قانونی و کارمزد را با درگاه رسمی بانکی شاپرک پرداخت نمایید (بدون هیچ هزینه پنهان)."
+                        },
+                        {
+                          step: "۴",
+                          icon: CheckCircle2,
+                          title: "پیگیری لحظه‌ای و تحویل اسناد",
+                          desc: "مراحل اداری را با کد رهگیری رصد کرده و خروجی رسمی کار را از کارتابل تحویل بگیرید."
+                        }
+                      ].map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="bg-white p-6 rounded-3xl border border-slate-200/90 hover:border-purple-300 hover:shadow-xl hover:shadow-purple-900/5 space-y-4 transition-all duration-300 flex flex-col justify-between"
+                        >
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between">
+                              <div className="w-12 h-12 rounded-2xl bg-purple-50 text-[#9c27b0] border border-purple-100 flex items-center justify-center shadow-2xs">
+                                <item.icon className="w-6 h-6" />
+                              </div>
+                              <span className="w-8 h-8 rounded-full bg-gradient-to-r from-purple-800 to-[#9c27b0] text-white text-xs font-black flex items-center justify-center font-mono shadow-sm">
+                                {item.step}
+                              </span>
+                            </div>
+                            <h3 className="text-sm font-black text-slate-900">{item.title}</h3>
+                            <p className="text-xs text-slate-600 leading-relaxed font-medium">{item.desc}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </section>
 
-        {activeView === 'service-detail' && selectedService && (
-          <ServiceDetail
-            service={selectedService}
-            onBack={() => navigateTo(previousView)}
-            onStartRequest={handleStartRequestWizard}
-            isLoggedIn={currentUser !== null}
-            onOpenAuth={() => setShowAuthModal(true)}
-          />
-        )}
+              {/* Consolidated Value & Security Pillars Section (Merged, Rich & Non-Repetitive) */}
+              <section className="py-16 md:py-20 bg-slate-50/70 border-b border-slate-200/80 rtl-dir text-right" id="trust-pillars">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+                  <div className="text-center space-y-3">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 text-[#9c27b0] text-xs font-black border border-purple-100">
+                      <Award className="w-3.5 h-3.5" />
+                      <span>استانداردهای اعتماد و کیفیت</span>
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                      چرا امور اداری و ثبتی خود را به پیشخوان امیران می‌سپارید؟
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 max-w-2xl mx-auto font-medium">
+                      تعهد ما بر پایه قانونمندی، شفافیت کامل تعرفه‌ها و پاسخگویی بی‌واسطه کارشناسان متخصص بنا شده است.
+                    </p>
+                  </div>
 
-        {activeView === 'request-wizard' && selectedService && currentUser && (
-          <RequestWizard
-            service={selectedService}
-            currentUser={currentUser}
-            onBack={() => navigateTo('service-detail', selectedService)}
-            onFinish={() => {
-              navigateTo('dashboard');
-              refreshRequests();
-            }}
-          />
-        )}
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {[
+                      {
+                        icon: Award,
+                        title: "کارشناس معین و پیگیری حقوقی اختصاصی",
+                        desc: "برای هر پرونده یک کارشناس متخصص همان حوزه تعیین می‌شود که تا مرحله صدور خروجی نهایی، امور را مستقیماً پیگیری می‌کند.",
+                        badge: "پاسخگویی مستقیم",
+                        color: "text-purple-600 bg-purple-50 border-purple-100"
+                      },
+                      {
+                        icon: Sparkles,
+                        title: "شفافیت قطعی تعرفه مصوب و زمان",
+                        desc: "تمامی هزینه‌ها پیش از ثبت دقیقاً اعلام شده و هیچ وجه پنهان یا کارمزد غیرقانونی به مبالغ اضافه نخواهد شد.",
+                        badge: "بدون هزینه پنهان",
+                        color: "text-amber-600 bg-amber-50 border-amber-100"
+                      },
+                      {
+                        icon: Building2,
+                        title: "فرآیند تمام‌الکترونیک بدون مراجعه حضوری",
+                        desc: "ثبت اطلاعات، تایید مدارک و پیگیری بدون نیاز به مرخصی، ترافیک و ایستادن در صف‌های سازمان‌های اداری صورت می‌پذیرد.",
+                        badge: "صرفه‌جویی در وقت",
+                        color: "text-blue-600 bg-blue-50 border-blue-100"
+                      },
+                      {
+                        icon: Lock,
+                        title: "حریم خصوصی و رمزنگاری اسناد هویتی",
+                        desc: "کلیه مدارک شما با استانداردهای امنیتی HTTPS ذخیره شده و فقط شما و کارشناس پرونده اجازه مشاهده آن‌ها را دارید.",
+                        badge: "امنیت داده‌ها",
+                        color: "text-emerald-600 bg-emerald-50 border-emerald-100"
+                      },
+                      {
+                        icon: MessageSquare,
+                        title: "اطلاع‌رسانی لحظه‌ای پیامکی و چت کارتابل",
+                        desc: "در هر مرحله از پیشرفت پرونده، پیامک اطلاع‌رسانی دریافت می‌کنید و امکان گفتگو و تبادل نظر با کارشناس در کارتابل فراهم است.",
+                        badge: "پیامک گام‌به‌گام",
+                        color: "text-rose-600 bg-rose-50 border-rose-100"
+                      },
+                      {
+                        icon: ShieldCheck,
+                        title: "درگاه رسمی شاپرک و تضمین بازگشت وجه",
+                        desc: "کلیه تراکنش‌ها از بستر بانکی شاپرک انجام شده و در صورت عدم پذیرش قانونی در مراحل اولیه، وجه طبق قوانین مسترد می‌گردد.",
+                        badge: "تضمین مالی",
+                        color: "text-indigo-600 bg-indigo-50 border-indigo-100"
+                      }
+                    ].map((feat, idx) => (
+                      <div
+                        key={idx}
+                        className="bg-white p-6 rounded-3xl border border-slate-200/90 hover:border-purple-300 hover:shadow-lg space-y-3.5 transition-all duration-300 flex flex-col justify-between"
+                      >
+                        <div className="space-y-3.5">
+                          <div className="flex justify-between items-center">
+                            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${feat.color}`}>
+                              <feat.icon className="w-6 h-6" />
+                            </div>
+                            <span className="text-[11px] font-black text-slate-500 bg-slate-50 px-2.5 py-1 rounded-full border border-slate-100">
+                              {feat.badge}
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-black text-slate-900 leading-snug">{feat.title}</h3>
+                          <p className="text-xs text-slate-600 leading-relaxed font-medium">{feat.desc}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
 
-        {activeView === 'dashboard' && currentUser && (
-          currentUser.role === 'customer' ? (
-            <DashboardUser
-              currentUser={currentUser}
-              requests={requests}
+              {/* General FAQ accordion section */}
+              <section className="py-16 md:py-20 bg-white rtl-dir text-right" id="faq">
+                <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+                  <div className="text-center space-y-2.5">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 text-[#9c27b0] text-xs font-black border border-purple-100">
+                      <HelpCircle className="w-3.5 h-3.5" />
+                      <span>راهنمای جامع</span>
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                      پاسخ به سوالات متداول متقاضیان
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                      پاسخ شفاف به پرتکرارترین پرسش‌ها درباره مدارک، زمان تحویل و رهگیری پرونده در پیشخوان امیران.
+                    </p>
+                  </div>
+
+                  <div className="space-y-3.5">
+                    {[
+                      {
+                        q: "پیشخوان امیران چه وظایفی را بر عهده دارد؟",
+                        a: "امیران به عنوان کارگزار رسمی خدمات الکترونیکی، وظیفه بررسی انطباق مدارک، ثبت اولیه در سامانه‌های مربوطه، پرداخت حقوق دولتی و پیگیری اداری تا حصول نتیجه نهایی را بر عهده دارد. تصمیم نهایی قانونی با ارگان‌های دولتی و ثبتی است و کارشناس امیران فرآیند را تسهیل و تسریع می‌نماید."
+                      },
+                      {
+                        q: "ثبت درخواست در سامانه چقدر زمان می‌برد؟",
+                        a: "تکمیل فرم آنلاین و آپلود تصاویر مدارک هویتی برای اکثر خدمات کمتر از ۵ تا ۱۰ دقیقه طول می‌کشد. پس از ثبت، کد پیگیری بلافاصله برای شما صادر و پیامک می‌شود."
+                      },
+                      {
+                        q: "در صورت نقص یا ناخوانا بودن مدارک چه اقدامی صورت می‌گیرد؟",
+                        a: "کارشناس پرونده مورد نقص را مستقیماً در کارتابل مشخص می‌کند و از طریق پیامک به شما اطلاع می‌دهد. می‌توانید بدون پرداخت هرگونه وجه اضافی، تصویر اصلاح‌شده را بارگذاری فرمایید تا پرونده فوراً به جریان بیفتد."
+                      },
+                      {
+                        q: "در چه مواردی وجه پرداختی مسترد می‌گردد؟",
+                        a: "چنانچه پیش از آغاز اقدامات رسمی اداری درخواست لغو گردد یا به دلایل سیستمی امکان ارائه خدمت وجود نداشته باشد، وجه پرداختی طبق قوانین کارگزاری به کیف پول کاربر در سامانه بازگردانده می‌شود."
+                      }
+                    ].map((faq, idx) => (
+                      <div key={idx} className="bg-slate-50/70 border border-slate-200/90 rounded-2xl overflow-hidden transition-all hover:border-purple-200">
+                        <button
+                          type="button"
+                          onClick={() => toggleFaq(idx)}
+                          className="w-full flex justify-between items-center px-6 py-4.5 font-black text-slate-800 text-xs sm:text-sm hover:bg-purple-50/50 transition-colors text-right cursor-pointer"
+                        >
+                          <span>{faq.q}</span>
+                          <ChevronDown className={`w-4 h-4 text-purple-600 transition-transform shrink-0 mr-2 ${faqOpen[idx] ? 'rotate-180' : ''}`} />
+                        </button>
+                        {faqOpen[idx] && (
+                          <div className="px-6 pb-5 pt-1 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-200/60 font-medium">
+                            {faq.a}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Direct Support Card */}
+                  <div className="bg-gradient-to-r from-purple-950 via-purple-900 to-[#7b1fa2] text-white p-6 sm:p-8 rounded-3xl flex flex-col sm:flex-row items-center justify-between gap-5 shadow-xl shadow-purple-900/15">
+                    <div className="space-y-1.5 text-center sm:text-right">
+                      <h3 className="text-base font-black">نیاز به راهنمایی بیشتر یا مشاوره پرونده خاص دارید؟</h3>
+                      <p className="text-xs text-purple-100 font-medium">کارشناسان پیشخوان امیران در تمامی ساعات اداری آماده پاسخگویی و راهنمایی شما هستند.</p>
+                    </div>
+                    <a
+                      href="tel:02188990011"
+                      className="px-6 py-3 bg-white text-[#9c27b0] hover:bg-purple-50 rounded-2xl text-xs sm:text-sm font-black transition-all shrink-0 flex items-center gap-2 shadow-md"
+                    >
+                      <PhoneCall className="w-4 h-4" />
+                      <span>تماس مستقیم: ۰۲۱-۸۸۹۹۰۰۱۱</span>
+                    </a>
+                  </div>
+
+                </div>
+              </section>
+
+            </div>
+          )}
+
+          {activeView === 'catalog' && (
+            <ServiceCatalogPage
               services={services}
-              onSendMessage={handleSendMessage}
-              onRefreshRequests={refreshRequests}
-              onUserUpdate={(u) => setCurrentUser(u)}
-            />
-          ) : currentUser.role === 'operator' ? (
-            <DashboardOperator
-              requests={requests}
-              services={services}
-              currentUser={currentUser}
-              onUpdateStatus={handleUpdateStatus}
-              onSendMessage={handleSendMessage}
-            />
-          ) : (
-            <DashboardAdmin
-              services={services}
-              requests={requests}
               categories={categories}
-              onAddService={handleAddService}
-              onEditService={handleEditService}
-              onDeleteService={handleDeleteService}
+              onSelectService={(s) => navigateTo('service-detail', s)}
+              onStartRequest={handleStartRequestWizard}
+              onBackToHome={() => navigateTo('home')}
+              isLoggedIn={currentUser !== null}
+              onOpenAuth={() => setShowAuthModal(true)}
             />
-          )
-        )}
+          )}
+
+          {activeView === 'service-detail' && selectedService && (
+            <ServiceDetail
+              service={selectedService}
+              onBack={() => navigateTo(previousView)}
+              onStartRequest={handleStartRequestWizard}
+              isLoggedIn={currentUser !== null}
+              onOpenAuth={() => setShowAuthModal(true)}
+            />
+          )}
+
+          {activeView === 'request-wizard' && selectedService && currentUser && (
+            <RequestWizard
+              service={selectedService}
+              currentUser={currentUser}
+              onBack={() => navigateTo('service-detail', selectedService)}
+              onFinish={() => {
+                navigateTo('dashboard');
+                refreshRequests();
+              }}
+            />
+          )}
+
+          {activeView === 'dashboard' && currentUser && (
+            currentUser.role === 'customer' ? (
+              <DashboardUser
+                currentUser={currentUser}
+                requests={requests}
+                services={services}
+                onSendMessage={handleSendMessage}
+                onRefreshRequests={refreshRequests}
+                onUserUpdate={(u) => setCurrentUser(u)}
+              />
+            ) : currentUser.role === 'operator' ? (
+              <DashboardOperator
+                requests={requests}
+                services={services}
+                currentUser={currentUser}
+                onUpdateStatus={handleUpdateStatus}
+                onSendMessage={handleSendMessage}
+              />
+            ) : (
+              <DashboardAdmin
+                services={services}
+                requests={requests}
+                categories={categories}
+                onAddService={handleAddService}
+                onEditService={handleEditService}
+                onDeleteService={handleDeleteService}
+              />
+            )
+          )}
         </Suspense>
 
       </main>
@@ -784,7 +811,7 @@ export default function App() {
       {/* 4. Footer */}
       <footer className="bg-slate-900 text-slate-300 py-12 border-t border-slate-800 rtl-dir text-right">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8">
-          
+
           <div className="space-y-4">
             <h3 className="text-white text-base font-black">پیشخوان خدمات الکترونیک امیران</h3>
             <p className="text-xs text-slate-400 leading-relaxed">

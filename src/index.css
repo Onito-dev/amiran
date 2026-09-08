@@ -140,12 +140,36 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Portal Panel Aesthetics */
 .glass-panel {
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(16px);
-  border: 1px solid rgba(243, 232, 255, 0.8);
+  border: 1px solid rgba(243, 232, 255, 0.9);
 }
 
 .purple-glow {
-  box-shadow: 0 8px 30px rgba(156, 39, 176, 0.18);
+  box-shadow: 0 10px 30px -5px rgba(156, 39, 176, 0.2);
+}
+
+.purple-glow-lg {
+  box-shadow: 0 20px 40px -10px rgba(156, 39, 176, 0.25);
+}
+
+/* Card hover lift & glow border */
+.hover-card-premium {
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.hover-card-premium:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 16px 32px -8px rgba(156, 39, 176, 0.12), 0 4px 12px -2px rgba(15, 23, 42, 0.05);
+  border-color: rgba(209, 163, 222, 0.8);
+}
+
+/* Animated subtle pulse for active highlights */
+@keyframes soft-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.02); }
+}
+
+.soft-pulse {
+  animation: soft-pulse 3s ease-in-out infinite;
 }
 
