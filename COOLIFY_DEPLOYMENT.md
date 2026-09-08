@@ -1,0 +1,59 @@
+# استقرار روی Coolify با PostgreSQL اختصاصی
+
+## مشکل رایج: اپلیکیشن به دیتابیس قدیمی (مثلاً Aiven) وصل می‌شود
+
+کد پروژه **هیچ آدرس دیتابیسی را داخل خود ندارد** (کل تاریخچهٔ git هم بررسی شده و هیچ‌جا «aiven» وجود ندارد).
+تنها منبع آدرس دیتابیس، متغیرهای محیطی (Environment Variables) کانتینر است.
+
+ترتیب خواندن در `src/db/index.ts`:
+
+1. `DATABASE_URL_FILE` — مسیر فایل حاوی آدرس (برای Docker/Coolify Secrets)
+2. `DATABASE_URL`
+3. `POSTGRES_URL`
+4. `NEON_DATABASE_URL`
+5. در نبود همهٔ موارد بالا: `SQL_HOST` / `SQL_USER` / `SQL_PASSWORD` / `SQL_DB_NAME` (پیش‌فرض: localhost)
+
+## راه‌حل: تنظیم متغیرها در پنل Coolify
+
+> نکتهٔ مهم: فایل `.env` روی سیستم شما به‌خاطر `.gitignore` **هرگز به کانتینر Coolify نمی‌رسد**.
+> فقط متغیرهایی که در پنل Coolify ست می‌شوند داخل کانتینر دیده می‌شوند.
+
+1. در پروژهٔ Coolify، سرویس PostgreSQL خود را باز کنید و از تب **Environment Variables** مقادیر
+   `POSTGRES_USER`، `POSTGRES_PASSWORD`، `POSTGRES_DB` را ببینید (یا خودتان ست کنید).
+2. به سرویس **اپلیکیشن** بروید → تب **Environment Variables** و این را اضافه کنید:
+
+   ```
+   DATABASE_URL=postgresql://<USER>:<PASSWORD>@<POSTGRES_SERVICE_NAME>:5432/<DB_NAME>
+   ```
+
+   - `<POSTGRES_SERVICE_NAME>` همان نام سرویس PostgreSQL در همان Stack/پروژهٔ Coolify است
+     (در Docker network همان پروژه، از طریق نام سرویس قابل دسترسی است — نه `localhost`).
+   - اگر پسورد کاراکتر خاص مثل `@`، `:` یا `/` دارد، آن را URL-encode کنید
+     (مثلاً `@` → `%40`).
+3. **Redeploy** کنید.
+
+اگر قبلاً `DATABASE_URL` (یا `POSTGRES_URL` / `NEON_DATABASE_URL` / متغیرهای `SQL_*`) با آدرس قدیمی
+ساخته شده باشند، آن‌ها را حذف یا ویرایش کنید — چون بر اساس ترتیب بالا ممکن است همان‌ها استفاده شوند.
+
+## تأیید اینکه به کدام دیتابیس وصل شده‌اید
+
+پس از دیپلوی، **Logs** اپلیکیشن در Coolify را باز کنید. این خط در استارتاپ چاپ می‌شود:
+
+```
+[db] Connecting to PostgreSQL via DATABASE_URL → <host>:5432/<dbname> (ssl: off)
+```
+
+- اگر به‌جای هاست Coolify، آدرس قدیمی (مثلاً هاست Aiven) را دیدید، یعنی هنوز یک متغیر قدیمی
+  در همان اپ یا در سطح Environment عمومی Coolify ست شده — آن را پاک کنید و دوباره دیپلوی کنید.
+- اگر خط `[db] No connection string found (DATABASE_URL is empty)` را دیدید، یعنی متغیر به کانتینر
+  نرسیده (اشتباه تایپی در نام متغیر، یا ست‌نشدن در سرویس درست).
+
+## نکات دیگر
+
+- SSL: اگر هاست دیتابیس `localhost`/`127.0.0.1`/`::1` باشد یا در URL `sslmode=disable` باشد، SSL خاموش
+  می‌شود؛ در غیر این صورت SSL با `rejectUnauthorized: false` روشن است. برای PostgreSQL داخلی Coolify
+  معمولاً `sslmode=disable` در انتهای URL مناسب است (کانکشن داخل شبکهٔ داخلی Docker است).
+- در صورت استفاده از Coolify «Secret»، می‌توانید به‌جای `DATABASE_URL` یک Secret بسازید و
+  `DATABASE_URL_FILE` را به مسیر فایل آن (مثلاً `/run/secrets/database_url`) ست کنید.
+- برای اجرای مایگریشن‌ها روی دیتابیس Coolify (`npm run db:push`)، همان `DATABASE_URL` باید در محیطی
+  که دستور را اجرا می‌کنید ست باشد (`drizzle.config.ts` نیز همین ترتیب را می‌خواند).
