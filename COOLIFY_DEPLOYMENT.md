@@ -48,6 +48,34 @@
 - اگر خط `[db] No connection string found (DATABASE_URL is empty)` را دیدید، یعنی متغیر به کانتینر
   نرسیده (اشتباه تایپی در نام متغیر، یا ست‌نشدن در سرویس درست).
 
+## ساخت جداول و واردکردن داده‌های نمونه (Seed)
+
+کد برنامه روی **اولین درخواست API** خودش جدول‌ها را می‌سازد و داده‌های نمونهٔ `src/db.json` را
+وارد می‌کند (idempotent — چیزی تکرار نمی‌شود). اما اگر خطایی رخ دهد قبلاً بی‌صدا نادیده گرفته می‌شد؛
+حالا خطاها لاگ و ریتری می‌شوند.
+
+برای ساخت دستی و مطمئن جداول + seed، یک‌بار این دستور را اجرا کنید (در محیطی که `DATABASE_URL`
+ست است، مثل داخل کانتینر Coolify یا ترمینال خودتان):
+
+```bash
+npm run db:init          # لوکال (tsx)
+node dist/server.cjs --db-init   # داخل کانتینر، بعد از build
+```
+
+خروجی موفق:
+
+```
+[db] Connecting to PostgreSQL via DATABASE_URL → <host>:5432/<db> (ssl: off)
+PostgreSQL database verified and seeded successfully!
+Database initialization complete.
+```
+
+راه سریع برای اجرای آن داخل کانتینر Coolify: تب **Terminal** سرویس اپ را باز کنید و
+`node dist/server.cjs --db-init` را بزنید، یا در قسمت Deploy Hook / Start Command موقتاً از آن استفاده کنید.
+
+نکته: در محیط لوکال می‌توانید دیتابیس تست را با `npm run dev:db` بالا بیاورید. اگر پورت 5432
+اشغال است: `PGPORT=5433 npm run dev:db` و سپس `DATABASE_URL=postgres://postgres:postgres@localhost:5433/amiran npm run db:init`.
+
 ## نکات دیگر
 
 - SSL: اگر هاست دیتابیس `localhost`/`127.0.0.1`/`::1` باشد یا در URL `sslmode=disable` باشد، SSL خاموش

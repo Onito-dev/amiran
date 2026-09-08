@@ -10,8 +10,10 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = path.join(__dirname, "..", ".pgdata");
-const PORT = 5432;
+// Override with PGPORT / PGDATA_DIR when 5432 or the default dir is taken
+// (e.g. another local Postgres already running).
+const PORT = Number(process.env.PGPORT) || 5432;
+const dataDir = path.join(__dirname, "..", process.env.PGDATA_DIR || ".pgdata");
 
 async function main() {
   if (!fs.existsSync(dataDir)) {
@@ -37,7 +39,7 @@ async function main() {
   }
   console.log("");
   console.log("=== LOCAL DEV DATABASE READY ===");
-  console.log(`DATABASE_URL=postgres://postgres:postgres@localhost:5432/amiran`);
+  console.log(`DATABASE_URL=postgres://postgres:postgres@localhost:${PORT}/amiran`);
   console.log("================================");
   console.log("[dev-db] running. Press Ctrl+C to stop.");
 
