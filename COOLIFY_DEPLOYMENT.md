@@ -78,9 +78,11 @@ Database initialization complete.
 
 ## نکات دیگر
 
-- SSL: اگر هاست دیتابیس `localhost`/`127.0.0.1`/`::1` باشد یا در URL `sslmode=disable` باشد، SSL خاموش
-  می‌شود؛ در غیر این صورت SSL با `rejectUnauthorized: false` روشن است. برای PostgreSQL داخلی Coolify
-  معمولاً `sslmode=disable` در انتهای URL مناسب است (کانکشن داخل شبکهٔ داخلی Docker است).
+- SSL: هاست‌های داخلی (localhost، و هر هاستی که نقطه ندارد — مثل نام سرویس Coolify در شبکهٔ Docker،
+  یا پسوندهای `.docker`/`.internal`/`.local`) به‌صورت خودکار **بدون SSL** وصل می‌شوند؛ بقیه هاست‌ها با
+  SSL. اگر خواستید صریح مشخص کنید، `?sslmode=disable` را به انتهای URL اضافه کنید (این همیشه بر
+  تشخیص خودکار اولویت دارد). خطای `The server does not support SSL connections` یعنی SSL برای
+  دیتابیس داخلی روشن شده — با این تشخیص خودکار یا `sslmode=disable` حل می‌شود.
 - در صورت استفاده از Coolify «Secret»، می‌توانید به‌جای `DATABASE_URL` یک Secret بسازید و
   `DATABASE_URL_FILE` را به مسیر فایل آن (مثلاً `/run/secrets/database_url`) ست کنید.
 - برای اجرای مایگریشن‌ها روی دیتابیس Coolify (`npm run db:push`)، همان `DATABASE_URL` باید در محیطی

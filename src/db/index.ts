@@ -28,6 +28,26 @@ function resolveConnectionString(): { value?: string; source: string } {
   return { source: 'SQL_HOST/SQL_USER/SQL_PASSWORD/SQL_DB_NAME (localhost fallback)' };
 }
 
+/**
+ * True when the connection is inside a trusted container network (Coolify
+ * internal services, compose networks, localhost), where the PostgreSQL
+ * server typically has SSL disabled entirely. External managed providers
+ * (Aiven, Neon, RDS…) always get SSL unless explicitly disabled.
+ *
+ * Rule: any hostname without a dot is a Docker-network service name
+ * (`postgres`, `pg-service`, Coolify's 12-char ids). Public domains always
+ * contain a dot. Suffixes cover split-internal DNS names.
+ */
+function isInternalHost(hostname: string): boolean {
+  return (
+    !hostname.includes('.') ||
+    hostname === 'localhost' ||
+    hostname.endsWith('.docker') ||
+    hostname.endsWith('.internal') ||
+    hostname.endsWith('.local')
+  );
+}
+
 /** hostname:port/dbname — never logs credentials. */
 function describeTarget(connectionString: string): string {
   try {
@@ -50,8 +70,9 @@ export const createPool = () => {
     } catch {
       // describeTarget already reports unparseable strings
     }
+    // Explicit sslmode in the URL always wins; otherwise detect internal networks.
     const sslDisabled =
-      host === 'localhost' || host === '127.0.0.1' || host === '::1' || /sslmode=disable/i.test(connectionString);
+      /sslmode=disable/i.test(connectionString) || isInternalHost(host);
 
     // Makes it visible in container logs (e.g. Coolify) which database is actually used.
     console.log(`[db] Connecting to PostgreSQL via ${source} → ${describeTarget(connectionString)} (ssl: ${sslDisabled ? 'off' : 'on'})`);
