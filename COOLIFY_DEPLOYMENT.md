@@ -76,6 +76,34 @@ Database initialization complete.
 نکته: در محیط لوکال می‌توانید دیتابیس تست را با `npm run dev:db` بالا بیاورید. اگر پورت 5432
 اشغال است: `PGPORT=5433 npm run dev:db` و سپس `DATABASE_URL=postgres://postgres:postgres@localhost:5433/amiran npm run db:init`.
 
+## ارسال پیامک از طریق سامانهٔ مرکزی OTP/SMS Gateway
+
+این پروژه می‌تواند کد تایید (OTP) را به‌جای IPPanel از طریق گیت‌وی داخلی
+(`Onito-dev/sms-gateway`) ارسال کند. در آن حالت، تولید کد، ارسال پیامک، failover بین
+سرویس‌دهنده‌ها، محدودیت تلاش و کول‌داون همگی در گیت‌وی انجام می‌شود و **کد هیچ‌وقت به این اپ
+نمی‌رسد** (امنیت بیشتر).
+
+### فعال‌سازی
+
+در پنل ادمین گیت‌وی یک Application برای امیران بسازید و `X-API-Key` / `X-API-Secret` را بردارید،
+سپس این سه متغیر را در Environment Variables اپ امیران در Coolify ست کنید:
+
+```
+OTP_GATEWAY_URL=https://<gateway-domain>        # یا http://<gateway-service>:3000 در شبکهٔ داخلی
+OTP_GATEWAY_API_KEY=gw_...
+OTP_GATEWAY_API_SECRET=...                      # فقط موقع ساختن اپ نمایش داده می‌شود
+# OTP_GATEWAY_PURPOSE=auth                      # اختیاری، پیش‌فرض auth
+```
+
+- اگر هر سه ست باشند، حالت گیت‌وی فعال می‌شود؛ در غیر این صورت مسیر قبلی (IPPanel Pattern) استفاده می‌شود.
+- برای تأیید اینکه کدام حالت فعال است: `GET /api/v1/auth/config` را ببینید (`provider`).
+- اگر گیت‌وی در همان پروژهٔ Coolify است، آدرس داخلی سرویس (مثلاً `http://sms-gateway-api:3000`)
+  از طریق شبکهٔ Docker کار می‌کند و نیازی به دامنهٔ عمومی نیست.
+- خطاهای گیت‌وی به پیام‌های فارسی همین اپ ترجمه می‌شوند: `OTP_RATE_LIMITED` → 429 با `waitSeconds`،
+  `OTP_INVALID/OTP_EXPIRED/OTP_MAX_ATTEMPTS` → پیام دقیق متناسب.
+- تست محلی بدون ارسال واقعی پیامک: `node scripts/mock-otp-gateway.mjs 3900` یک گیت‌وی شبیه‌ساز
+  بالا می‌آورد (کد را در لاگ چاپ می‌کند) و می‌توانید با آن جریان کامل را تست کنید.
+
 ## نکات دیگر
 
 - SSL: هاست‌های داخلی (localhost، و هر هاستی که نقطه ندارد — مثل نام سرویس Coolify در شبکهٔ Docker،

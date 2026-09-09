@@ -8,6 +8,13 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import { Service, ServiceRequest, User, Message, UploadedFile, TimelineEvent, Invoice } from "./src/types";
 import { db } from "./src/db/index";
+import {
+  isGatewayConfigured,
+  gatewayRequestOtp,
+  gatewayVerifyOtp,
+  OTP_GATEWAY_URL,
+  OTP_GATEWAY_PURPOSE,
+} from "./src/otp-gateway";
 import { users, services, serviceRequests, notifications, sessions, otpCodes, paymentSessions, caseFiles } from "./src/db/schema";
 import { eq, sql, lt, and, inArray, isNull } from "drizzle-orm";
 
@@ -335,6 +342,8 @@ interface OtpRow {
   phoneNumber: string;
   code: string;
   e164: string;
+  /** Gateway mode: the gateway's request_id. Legacy mode: provider message id. */
+  messageId: string | null;
   attempts: number;
   lastSentAt: Date;
   expiresAt: Date;
@@ -363,6 +372,7 @@ async function getOtp(phoneNumber: string): Promise<OtpRow | null> {
     phoneNumber: row.phoneNumber,
     code: row.code,
     e164: row.e164,
+    messageId: row.messageId,
     attempts: row.attempts,
     lastSentAt: new Date(row.lastSentAt),
     expiresAt: new Date(row.expiresAt),
@@ -484,8 +494,12 @@ async function sendIppanelPatternSms(
 
 // Auth SMS & OTP Config API
 app.get("/api/v1/auth/config", (req, res) => {
+  const gatewayMode = isGatewayConfigured();
   res.json({
-    provider: "IPPanel Edge API v1",
+    provider: gatewayMode ? "Central OTP & SMS Gateway" : "IPPanel Edge API v1",
+    gateway: gatewayMode
+      ? { baseUrl: OTP_GATEWAY_URL, purpose: OTP_GATEWAY_PURPOSE }
+      : null,
     patternCode: IPPANEL_PATTERN_CODE,
     fromNumber: IPPANEL_FROM_NUMBER,
     patternText: "به امیران خوش آمدید 🧡\nکد تایید:%code%",
@@ -522,10 +536,48 @@ app.post("/api/v1/auth/send-otp", rateLimiter(15, 60000), async (req, res) => {
     });
   }
 
+  const e164 = formatToE164Iranian(phoneNumber);
+
+  // ----- Gateway mode: the gateway generates the code and delivers the SMS -----
+  if (isGatewayConfigured()) {
+    const result = await gatewayRequestOtp(e164);
+
+    if (!result.ok) {
+      // Map gateway failures onto the response the SPA already understands.
+      // No local row is written: the gateway owns cooldown/attempt state and
+      // the previous row (if any) must keep its original lastSentAt.
+      const isRateLimited = result.errorCode === "OTP_RATE_LIMITED" || result.status === 429;
+      return res.status(isRateLimited ? 429 : 502).json({
+        success: false,
+        error: isRateLimited
+          ? "تعداد درخواست‌های ارسال کد بیش از حد مجاز است. کمی بعد دوباره تلاش کنید."
+          : `خطا در ارتباط با سامانهٔ پیامک: ${result.errorMessage || result.errorCode}`,
+        waitSeconds: isRateLimited ? result.resendAfter || 60 : undefined,
+      });
+    }
+
+    await upsertOtp(phoneNumber, {
+      code: "",
+      e164,
+      messageId: result.requestId,
+      providerStatus: "gateway:sent",
+    });
+
+    return res.json({
+      success: true,
+      message: "کد تایید پیامکی با موفقیت ارسال گردید.",
+      phoneNumber,
+      e164,
+      expiresIn: result.expiresIn ?? 120,
+      isLive: true,
+      messageId: result.requestId,
+      provider: "gateway",
+    });
+  }
+
+  // ----- Legacy in-app mode: generate here, send via IPPanel pattern -----
   // Generate 5-digit secure OTP (crypto-random, not guessable)
   const code = String(crypto.randomInt(10000, 99999));
-
-  const e164 = formatToE164Iranian(phoneNumber);
 
   // Send through IPPanel Pattern SMS API
   const sendResult = await sendIppanelPatternSms(phoneNumber, code);
@@ -581,38 +633,68 @@ app.post("/api/v1/auth/verify-otp", rateLimiter(25, 60000), async (req, res) => 
   const entry = await getOtp(phoneNumber);
   const now = Date.now();
 
-  // SECURITY: verification always requires a real OTP that was actually sent
-  // to the user's phone. No bypass codes or demo shortcuts exist.
-  if (!entry) {
-    return res.status(400).json({ error: "کد تایید ارسال نشده یا منقضی گردیده است. لطفاً مجدداً درخواست ارسال کد دهید." });
-  }
+  // ----- Gateway mode: the gateway owns codes, attempts and single-use consumption -----
+  if (isGatewayConfigured()) {
+    if (!entry?.messageId) {
+      return res.status(400).json({ error: "کد تایید ارسال نشده یا منقضی گردیده است. لطفاً مجدداً درخواست ارسال کد دهید." });
+    }
 
-  if (entry.expiresAt.getTime() < now) {
+    const result = await gatewayVerifyOtp(formatToE164Iranian(phoneNumber), entry.messageId, sanitizedCode);
+
+    if (!result.verified) {
+      const messages: Record<string, string> = {
+        OTP_INVALID: "کد تایید وارد شده نادرست است.",
+        OTP_EXPIRED: "کد تایید منقضی شده است. لطفاً مجدداً کد درخواست کنید.",
+        OTP_MAX_ATTEMPTS: "تعداد تلاش‌های ناموفق بیش از حد مجاز بود. لطفاً کد جدید درخواست دهید.",
+      };
+      const message =
+        messages[result.errorCode || ""] ||
+        result.errorMessage ||
+        `خطا در بررسی کد تایید: ${result.errorCode || "خطای ناشناخته"}`;
+      const isBusinessError = result.status === 200;
+      if (result.errorCode === "OTP_EXPIRED" || result.errorCode === "OTP_MAX_ATTEMPTS") {
+        await deleteOtp(phoneNumber);
+      }
+      return res.status(isBusinessError ? 400 : 502).json({ error: message });
+    }
+
+    // Verified: consume the local row so its request_id cannot be reused.
     await deleteOtp(phoneNumber);
-    return res.status(400).json({ error: "کد تایید منقضی شده است (اعتبار ۲ دقیقه به پایان رسید). لطفاً مجدداً کد درخواست کنید." });
-  }
+  } else {
+    // ----- Legacy in-app mode: compare against the locally stored code -----
+    // SECURITY: verification always requires a real OTP that was actually sent
+    // to the user's phone. No bypass codes or demo shortcuts exist.
+    if (!entry) {
+      return res.status(400).json({ error: "کد تایید ارسال نشده یا منقضی گردیده است. لطفاً مجدداً درخواست ارسال کد دهید." });
+    }
 
-  if (entry.attempts >= 5) {
+    if (entry.expiresAt.getTime() < now) {
+      await deleteOtp(phoneNumber);
+      return res.status(400).json({ error: "کد تایید منقضی شده است (اعتبار ۲ دقیقه به پایان رسید). لطفاً مجدداً کد درخواست کنید." });
+    }
+
+    if (entry.attempts >= 5) {
+      await deleteOtp(phoneNumber);
+      return res.status(400).json({ error: "تعداد تلاش‌های ناموفق بیش از حد مجاز بود. لطفاً کد جدید درخواست دهید." });
+    }
+
+    if (entry.code !== sanitizedCode) {
+      // Persist the failed attempt counter in the DB (atomic increment)
+      await db
+        .update(otpCodes)
+        .set({ attempts: sql`${otpCodes.attempts} + 1` })
+        .where(eq(otpCodes.phoneNumber, phoneNumber));
+      const remaining = 4 - entry.attempts;
+      return res.status(400).json({
+        error: `کد تایید وارد شده نادرست است (${remaining} تلاش باقیمانده).`,
+        remainingAttempts: remaining,
+      });
+    }
+
+    // Success: delete entry so code cannot be reused (multi-instance safe:
+    // the row is gone for every instance the moment this commits)
     await deleteOtp(phoneNumber);
-    return res.status(400).json({ error: "تعداد تلاش‌های ناموفق بیش از حد مجاز بود. لطفاً کد جدید درخواست دهید." });
   }
-
-  if (entry.code !== sanitizedCode) {
-    // Persist the failed attempt counter in the DB (atomic increment)
-    await db
-      .update(otpCodes)
-      .set({ attempts: sql`${otpCodes.attempts} + 1` })
-      .where(eq(otpCodes.phoneNumber, phoneNumber));
-    const remaining = 4 - entry.attempts;
-    return res.status(400).json({
-      error: `کد تایید وارد شده نادرست است (${remaining} تلاش باقیمانده).`,
-      remainingAttempts: remaining,
-    });
-  }
-
-  // Success: delete entry so code cannot be reused (multi-instance safe:
-  // the row is gone for every instance the moment this commits)
-  await deleteOtp(phoneNumber);
 
   try {
     const userList = await db.select().from(users).where(eq(users.phoneNumber, phoneNumber));
