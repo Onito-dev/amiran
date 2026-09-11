@@ -56,9 +56,29 @@ app.use((req, res, next) => {
 
 // 2. Rate Limiting Middleware (Sliding Window)
 const rateLimitMap = new Map<string, { count: number; lastReset: number }>();
+
+/**
+ * Resolve the real client IP. Behind Coolify/Traefik every request arrives
+ * with a container-internal source address, so without this check ALL users
+ * share one rate-limit bucket keyed to the proxy IP.
+ *
+ * The trusted proxy APPENDS the connecting peer to x-forwarded-for, so with
+ * our single-proxy setup the LAST entry is the only value the client cannot
+ * forge (a spoofed first entry like "X-Forwarded-For: 1.2.3.4" is ignored).
+ */
+function resolveClientIp(req: express.Request): string {
+  const xff = req.headers["x-forwarded-for"];
+  if (typeof xff === "string" && xff.length > 0) {
+    const parts = xff.split(",").map((s) => s.trim()).filter(Boolean);
+    const last = parts[parts.length - 1];
+    if (last) return last;
+  }
+  return req.socket.remoteAddress || "127.0.0.1";
+}
+
 function rateLimiter(limit: number, windowMs: number = 60000) {
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const clientIp = (req.headers["x-forwarded-for"] as string) || req.socket.remoteAddress || "127.0.0.1";
+    const clientIp = resolveClientIp(req);
     const key = `${clientIp}:${req.path}`;
     const now = Date.now();
     const record = rateLimitMap.get(key) || { count: 0, lastReset: now };
@@ -540,19 +560,42 @@ app.post("/api/v1/auth/send-otp", rateLimiter(15, 60000), async (req, res) => {
 
   // ----- Gateway mode: the gateway generates the code and delivers the SMS -----
   if (isGatewayConfigured()) {
-    const result = await gatewayRequestOtp(e164);
+    const result = await gatewayRequestOtp(e164, resolveClientIp(req));
 
     if (!result.ok) {
       // Map gateway failures onto the response the SPA already understands.
       // No local row is written: the gateway owns cooldown/attempt state and
       // the previous row (if any) must keep its original lastSentAt.
       const isRateLimited = result.errorCode === "OTP_RATE_LIMITED" || result.status === 429;
-      return res.status(isRateLimited ? 429 : 502).json({
+
+      if (isRateLimited) {
+        // Distinguish "you just asked for a code" (cooldown — tell the user
+        // exactly how long to wait) from abuse-prevention limits.
+        if (result.rateLimitScope === "cooldown" && result.retryAfterSeconds) {
+          const waitSeconds = result.retryAfterSeconds;
+          return res.status(429).json({
+            success: false,
+            error: `لطفاً ${waitSeconds} ثانیه صبر کنید و سپس مجدداً درخواست ارسال کد دهید.`,
+            waitSeconds,
+          });
+        }
+        const scopeMessages: Record<string, string> = {
+          phone: "تعداد درخواست‌های ارسال کد برای این شماره بیش از حد مجاز است. بعداً دوباره تلاش کنید.",
+          ip: "تعداد درخواست‌های ارسال کد از سمت شما بیش از حد مجاز است. بعداً دوباره تلاش کنید.",
+          app: "حجم درخواست‌های سامانه در لحظه بیش از حد است. کمی بعد دوباره تلاش کنید.",
+        };
+        return res.status(429).json({
+          success: false,
+          error:
+            (result.rateLimitScope && scopeMessages[result.rateLimitScope]) ||
+            "تعداد درخواست‌های ارسال کد بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.",
+          waitSeconds: result.resendAfter || 60,
+        });
+      }
+
+      return res.status(502).json({
         success: false,
-        error: isRateLimited
-          ? "تعداد درخواست‌های ارسال کد بیش از حد مجاز است. کمی بعد دوباره تلاش کنید."
-          : `خطا در ارتباط با سامانهٔ پیامک: ${result.errorMessage || result.errorCode}`,
-        waitSeconds: isRateLimited ? result.resendAfter || 60 : undefined,
+        error: `خطا در ارتباط با سامانهٔ پیامک: ${result.errorMessage || result.errorCode}`,
       });
     }
 
@@ -658,8 +701,16 @@ app.post("/api/v1/auth/verify-otp", rateLimiter(25, 60000), async (req, res) => 
       return res.status(isBusinessError ? 400 : 502).json({ error: message });
     }
 
-    // Verified: consume the local row so its request_id cannot be reused.
-    await deleteOtp(phoneNumber);
+    // Verified: consume the request_id so it cannot be replayed, but KEEP the
+    // row so its lastSentAt preserves the resend cooldown locally. Otherwise
+    // the next send-otp call would hit the gateway only to be told "wait Ns"
+    // — and with the row present the user gets that precise wait time up front.
+    await upsertOtp(phoneNumber, {
+      code: "",
+      e164: entry.e164 || formatToE164Iranian(phoneNumber),
+      messageId: undefined,
+      providerStatus: "gateway:verified",
+    });
   } else {
     // ----- Legacy in-app mode: compare against the locally stored code -----
     // SECURITY: verification always requires a real OTP that was actually sent

@@ -10,13 +10,19 @@
  *                                are HTTP 200 { verified:false, error: CODE }.
  *
  * Special phones for testing specific paths:
- *   +989350000001 -> request returns 429 OTP_RATE_LIMITED
+ *   +989350000001 -> request returns 429 OTP_RATE_LIMITED (cooldown message)
+ *   +989350000002 -> request returns 429 OTP_RATE_LIMITED (phone-limit message)
+ *   +989350000003 -> request returns 429 OTP_RATE_LIMITED (ip-limit message)
  *   +989360000002 -> request returns 502 no_provider_available
+ *
+ * Every number also enforces a live resend cooldown of 60s after a successful
+ * request, exactly like the real gateway.
  */
 import http from "http";
 
 const PORT = Number(process.argv[2]) || 3900;
 const store = new Map(); // request_id -> { phone, code, expiresAt, verified }
+const cooldowns = new Map(); // phone -> expiry timestamp
 
 function json(res, status, body) {
   res.writeHead(status, { "content-type": "application/json" });
@@ -35,15 +41,27 @@ const server = http.createServer((req, res) => {
     if (req.url === "/api/v1/otp/request" && req.method === "POST") {
       const phone = body.phone;
       if (phone === "+989350000001") {
-        return json(res, 429, { error: { code: "OTP_RATE_LIMITED", message: "Too many OTP requests" } });
+        return json(res, 429, { error: { code: "OTP_RATE_LIMITED", message: "Please wait 43s before requesting another OTP for this number" } });
+      }
+      if (phone === "+989350000002") {
+        return json(res, 429, { error: { code: "OTP_RATE_LIMITED", message: "Too many OTP requests (phone limit)" } });
+      }
+      if (phone === "+989350000003") {
+        return json(res, 429, { error: { code: "OTP_RATE_LIMITED", message: "Too many OTP requests (ip limit)" } });
       }
       if (phone === "+989360000002") {
         return json(res, 502, { error: { code: "NO_PROVIDER_AVAILABLE", message: "no provider" } });
       }
+      const cooldownUntil = cooldowns.get(phone) || 0;
+      if (Date.now() < cooldownUntil) {
+        const waitS = Math.ceil((cooldownUntil - Date.now()) / 1000);
+        return json(res, 429, { error: { code: "OTP_RATE_LIMITED", message: `Please wait ${waitS}s before requesting another OTP for this number` } });
+      }
       const code = String(Math.floor(10000 + Math.random() * 89999));
       const requestId = "req-" + Math.random().toString(36).slice(2, 10);
       store.set(requestId, { phone, code, expiresAt: Date.now() + 120_000, verified: false });
-      console.log(`[mock-gateway] SMS to ${phone}: code=${code} request_id=${requestId}`);
+      cooldowns.set(phone, Date.now() + 60_000);
+      console.log(`[mock-gateway] SMS to ${phone}: code=${code} request_id=${requestId} ip=${req.headers["x-forwarded-for"] || "direct"}`);
       return json(res, 200, { request_id: requestId, expires_in: 120, resend_after: 60 });
     }
 

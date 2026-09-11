@@ -36,6 +36,24 @@ export interface GatewayRequestResult {
   errorMessage?: string;
   /** HTTP status from the gateway (0 = network failure). */
   status?: number;
+  /** When rate-limited: which limit fired (parsed from the gateway message). */
+  rateLimitScope?: "cooldown" | "phone" | "ip" | "app" | "unknown";
+  /** When rate-limited by cooldown: seconds until the next request is allowed. */
+  retryAfterSeconds?: number;
+}
+
+/**
+ * Classify a gateway OTP_RATE_LIMITED error. The gateway's messages are:
+ *   cooldown: "Please wait Ns before requesting another OTP for this number"
+ *   scope:    "Too many OTP requests (phone|ip|application limit)"
+ */
+function classifyRateLimit(message: string): { scope: GatewayRequestResult["rateLimitScope"]; waitSeconds?: number } {
+  const wait = message.match(/please wait (\d+)s?/i);
+  if (wait) return { scope: "cooldown", waitSeconds: Number(wait[1]) };
+  if (/phone limit/i.test(message)) return { scope: "phone" };
+  if (/ip limit/i.test(message)) return { scope: "ip" };
+  if (/application limit/i.test(message)) return { scope: "app" };
+  return { scope: "unknown" };
 }
 
 export interface GatewayVerifyResult {
@@ -51,7 +69,11 @@ interface ErrorEnvelope {
   error?: { code?: string; message?: string; request_id?: string; details?: unknown };
 }
 
-async function gatewayFetch(path: string, body: unknown): Promise<{ status: number; body: any }> {
+async function gatewayFetch(
+  path: string,
+  body: unknown,
+  extraHeaders?: Record<string, string>,
+): Promise<{ status: number; body: any }> {
   const res = await fetch(`${OTP_GATEWAY_URL}${path}`, {
     method: "POST",
     headers: {
@@ -59,6 +81,7 @@ async function gatewayFetch(path: string, body: unknown): Promise<{ status: numb
       accept: "application/json",
       "x-api-key": OTP_GATEWAY_API_KEY,
       "x-api-secret": OTP_GATEWAY_API_SECRET,
+      ...extraHeaders,
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
@@ -71,12 +94,16 @@ async function gatewayFetch(path: string, body: unknown): Promise<{ status: numb
  * Ask the gateway to generate an OTP and deliver it by SMS.
  * The response contains only metadata — never the code itself.
  */
-export async function gatewayRequestOtp(e164: string): Promise<GatewayRequestResult> {
+export async function gatewayRequestOtp(e164: string, clientIp?: string): Promise<GatewayRequestResult> {
   try {
-    const { status, body } = await gatewayFetch("/api/v1/otp/request", {
-      phone: e164,
-      purpose: OTP_GATEWAY_PURPOSE,
-    });
+    const { status, body } = await gatewayFetch(
+      "/api/v1/otp/request",
+      { phone: e164, purpose: OTP_GATEWAY_PURPOSE },
+      // Forward the real end-user IP so the gateway's per-IP limit applies to
+      // each visitor individually instead of aggregating all of amiran's
+      // traffic under the server's own container IP.
+      clientIp ? { "x-forwarded-for": clientIp } : undefined,
+    );
 
     if (status >= 200 && status < 300 && body?.request_id) {
       return {
@@ -89,11 +116,16 @@ export async function gatewayRequestOtp(e164: string): Promise<GatewayRequestRes
     }
 
     const err = (body as ErrorEnvelope | null)?.error;
+    const message = err?.message || `OTP gateway request failed (HTTP ${status})`;
+    const isRateLimited = err?.code === "OTP_RATE_LIMITED" || status === 429;
+    const classified = isRateLimited ? classifyRateLimit(message) : null;
     return {
       ok: false,
       errorCode: err?.code || `GATEWAY_HTTP_${status}`,
-      errorMessage: err?.message || `OTP gateway request failed (HTTP ${status})`,
+      errorMessage: message,
       status,
+      rateLimitScope: classified?.scope,
+      retryAfterSeconds: classified?.waitSeconds,
     };
   } catch (err: any) {
     console.error("[otp-gateway] request failed:", err?.message || err);
