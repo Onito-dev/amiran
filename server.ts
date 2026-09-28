@@ -566,7 +566,25 @@ app.post("/api/v1/auth/send-otp", rateLimiter(15, 60000), async (req, res) => {
       // Map gateway failures onto the response the SPA already understands.
       // No local row is written: the gateway owns cooldown/attempt state and
       // the previous row (if any) must keep its original lastSentAt.
-      const isRateLimited = result.errorCode === "OTP_RATE_LIMITED" || result.status === 429;
+      const isRateLimited = result.errorCode === "OTP_RATE_LIMITED" || (result.status === 429 && result.errorCode !== "QUOTA_EXCEEDED");
+
+      // QUOTA_EXCEEDED is an operator-side capacity/config problem (daily SMS
+      // count or cost cap on the gateway) — NOT a user rate limit. It must get
+      // its own honest message instead of the misleading «بیش از حد مجاز».
+      if (result.errorCode === "QUOTA_EXCEEDED") {
+        const quotaMessages: Record<string, string> = {
+          dailyCost: "ظرفیت ارسال پیامک سامانه برای امروز به پایان رسیده است. لطفاً بعداً تلاش کنید یا با پشتیبانی تماس بگیرید.",
+          monthlyCost: "ظرفیت ارسال پیامک سامانه برای این ماه به پایان رسیده است. لطفاً بعداً تلاش کنید یا با پشتیبانی تماس بگیرید.",
+          dailySms: "سقف تعداد پیامک‌های امروز سامانه پر شده است. لطفاً فردا دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.",
+          monthlySms: "سقف تعداد پیامک‌های این ماه سامانه پر شده است. لطفاً بعداً تلاش کنید یا با پشتیبانی تماس بگیرید.",
+        };
+        console.error("[send-otp] gateway quota exceeded:", result.errorCode, result.quotaType, result.errorMessage);
+        return res.status(503).json({
+          success: false,
+          error: (result.quotaType && quotaMessages[result.quotaType]) ||
+            "امکان ارسال پیامک در حال حاضر مقدور نیست. لطفاً بعداً تلاش کنید یا با پشتیبانی تماس بگیرید.",
+        });
+      }
 
       if (isRateLimited) {
         // Distinguish "you just asked for a code" (cooldown — tell the user

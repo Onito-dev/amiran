@@ -23,6 +23,18 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
   const [isResending, setIsResending] = useState(false);
   const [devCode, setDevCode] = useState<string | null>(null);
   const [isLiveSms, setIsLiveSms] = useState<boolean>(false);
+  // null = still loading config (render neutral branding until known)
+  const [useGateway, setUseGateway] = useState<boolean | null>(null);
+
+  // Which SMS backend is active? Central gateway (default) or legacy IPPanel.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/v1/auth/config')
+      .then((r) => r.json())
+      .then((cfg) => { if (!cancelled) setUseGateway(!!cfg.gateway); })
+      .catch(() => { if (!cancelled) setUseGateway(true); });
+    return () => { cancelled = true; };
+  }, []);
 
   // Timer for OTP expiration (120 seconds)
   const [timerSeconds, setTimerSeconds] = useState(120);
@@ -59,7 +71,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
     return `${mStr}:${sStr}`;
   };
 
-  // Step 1: Request OTP from IPPanel Pattern SMS API
+  // Step 1: Request OTP (Central SMS Gateway, or legacy IPPanel Pattern fallback)
   const handleRequestOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setError(null);
@@ -198,7 +210,9 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
             </div>
             <div>
               <h3 className="text-xs font-black">احراز هویت پیامکی هوشمند</h3>
-              <p className="text-[10px] text-purple-200">وب‌سرویس پترن اختصاصی IPPanel</p>
+              <p className="text-[10px] text-purple-200">
+                {useGateway === false ? 'وب‌سرویس پترن اختصاصی IPPanel' : 'وب‌سرویس پیامک مرکزی امیران'}
+              </p>
             </div>
           </div>
           <button
@@ -317,19 +331,26 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
               )}
 
               {/* Pattern Info Card */}
-              <div className="bg-amber-50/70 border border-amber-200/70 rounded-xl p-3 text-[11px] text-amber-900 space-y-1.5">
-                <div className="flex items-center justify-between font-bold">
-                  <span className="flex items-center gap-1.5">
-                    <MessageSquare className="w-3.5 h-3.5 text-amber-700" />
-                    <span>پترن پیامکی فعال: w4yrvm5xgddjxqz</span>
-                  </span>
-                  <span className="text-[10px] bg-amber-200/60 text-amber-800 px-1.5 py-0.5 rounded font-mono">+983000505</span>
+              {useGateway === false ? (
+                <div className="bg-amber-50/70 border border-amber-200/70 rounded-xl p-3 text-[11px] text-amber-900 space-y-1.5">
+                  <div className="flex items-center justify-between font-bold">
+                    <span className="flex items-center gap-1.5">
+                      <MessageSquare className="w-3.5 h-3.5 text-amber-700" />
+                      <span>پترن پیامکی فعال: w4yrvm5xgddjxqz</span>
+                    </span>
+                    <span className="text-[10px] bg-amber-200/60 text-amber-800 px-1.5 py-0.5 rounded font-mono">+983000505</span>
+                  </div>
+                  <p className="text-slate-600 leading-relaxed font-normal bg-white/70 p-2 rounded-lg border border-amber-100 text-[10px]">
+                    به امیران خوش آمدید 🧡<br />
+                    کد تایید: %code%
+                  </p>
                 </div>
-                <p className="text-slate-600 leading-relaxed font-normal bg-white/70 p-2 rounded-lg border border-amber-100 text-[10px]">
-                  به امیران خوش آمدید 🧡<br />
-                  کد تایید: %code%
-                </p>
-              </div>
+              ) : (
+                <div className="bg-emerald-50/70 border border-emerald-200/70 rounded-xl p-3 text-[11px] text-emerald-900 flex items-center gap-2">
+                  <MessageSquare className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>ارسال کد تایید از طریق سامانهٔ پیامک مرکزی امیران انجام می‌شود.</span>
+                </div>
+              )}
 
               {/* Submit Button */}
               <button
@@ -338,7 +359,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                 className="w-full bg-[#9c27b0] hover:bg-purple-800 disabled:opacity-50 text-white font-black py-3.5 rounded-xl shadow-lg shadow-purple-900/15 transition-all text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isLoading ? (
-                  <span>در حال ارسال پیامک از طریق IPPanel...</span>
+                  <span>{useGateway === false ? 'در حال ارسال پیامک از طریق IPPanel...' : 'در حال ارسال پیامک...'}</span>
                 ) : (
                   <>
                     <LogIn className="w-4 h-4" />

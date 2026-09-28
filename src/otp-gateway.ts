@@ -40,6 +40,8 @@ export interface GatewayRequestResult {
   rateLimitScope?: "cooldown" | "phone" | "ip" | "app" | "unknown";
   /** When rate-limited by cooldown: seconds until the next request is allowed. */
   retryAfterSeconds?: number;
+  /** When QUOTA_EXCEEDED: which quota type fired (parsed from the gateway message). */
+  quotaType?: "dailySms" | "monthlySms" | "dailyCost" | "monthlyCost" | "unknown";
 }
 
 /**
@@ -54,6 +56,26 @@ function classifyRateLimit(message: string): { scope: GatewayRequestResult["rate
   if (/ip limit/i.test(message)) return { scope: "ip" };
   if (/application limit/i.test(message)) return { scope: "app" };
   return { scope: "unknown" };
+}
+
+/**
+ * Classify a gateway QUOTA_EXCEEDED error. The gateway's messages are:
+ *   "Daily SMS quota exceeded for this application"
+ *   "Monthly SMS quota exceeded for this application"
+ *   "Daily cost limit exceeded for this application"
+ *   "Monthly cost limit exceeded for this application"
+ *   "Cost quota exceeded for this application" (reservation-time)
+ *
+ * QUOTA_EXCEEDED is an operator-side configuration/capacity problem, NOT a
+ * user rate limit — it must never be shown as «تعداد درخواست‌ها بیش از حد مجاز».
+ */
+function classifyQuota(message: string): GatewayRequestResult["quotaType"] {
+  if (/daily cost/i.test(message)) return "dailyCost";
+  if (/monthly cost/i.test(message)) return "monthlyCost";
+  if (/daily sms/i.test(message)) return "dailySms";
+  if (/monthly sms/i.test(message)) return "monthlySms";
+  if (/cost quota/i.test(message)) return "dailyCost";
+  return "unknown";
 }
 
 export interface GatewayVerifyResult {
@@ -117,7 +139,8 @@ export async function gatewayRequestOtp(e164: string, clientIp?: string): Promis
 
     const err = (body as ErrorEnvelope | null)?.error;
     const message = err?.message || `OTP gateway request failed (HTTP ${status})`;
-    const isRateLimited = err?.code === "OTP_RATE_LIMITED" || status === 429;
+    const isRateLimited = err?.code === "OTP_RATE_LIMITED" || (status === 429 && err?.code !== "QUOTA_EXCEEDED");
+    const isQuota = err?.code === "QUOTA_EXCEEDED";
     const classified = isRateLimited ? classifyRateLimit(message) : null;
     return {
       ok: false,
@@ -126,6 +149,7 @@ export async function gatewayRequestOtp(e164: string, clientIp?: string): Promis
       status,
       rateLimitScope: classified?.scope,
       retryAfterSeconds: classified?.waitSeconds,
+      quotaType: isQuota ? classifyQuota(message) : undefined,
     };
   } catch (err: any) {
     console.error("[otp-gateway] request failed:", err?.message || err);

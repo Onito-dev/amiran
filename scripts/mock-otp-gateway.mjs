@@ -13,6 +13,7 @@
  *   +989350000001 -> request returns 429 OTP_RATE_LIMITED (cooldown message)
  *   +989350000002 -> request returns 429 OTP_RATE_LIMITED (phone-limit message)
  *   +989350000003 -> request returns 429 OTP_RATE_LIMITED (ip-limit message)
+ *   +989350000004 -> request returns 429 QUOTA_EXCEEDED (cost quota)
  *   +989360000002 -> request returns 502 no_provider_available
  *
  * Every number also enforces a live resend cooldown of 60s after a successful
@@ -48,6 +49,9 @@ const server = http.createServer((req, res) => {
       }
       if (phone === "+989350000003") {
         return json(res, 429, { error: { code: "OTP_RATE_LIMITED", message: "Too many OTP requests (ip limit)" } });
+      }
+      if (phone === "+989350000004") {
+        return json(res, 429, { error: { code: "QUOTA_EXCEEDED", message: "Cost quota exceeded for this application" } });
       }
       if (phone === "+989360000002") {
         return json(res, 502, { error: { code: "NO_PROVIDER_AVAILABLE", message: "no provider" } });
