@@ -85,7 +85,7 @@ export default function ServiceDetail({ service, onBack, onStartRequest, isLogge
             <FileText className="w-5 h-5 text-[#9c27b0]" />
             <span>مدارک مورد نیاز جهت بارگذاری</span>
           </h3>
-          <p className="text-xs text-gray-400">جهت شروع فرآیند اداری، بارگذاری مدارک زیر با کیفیت بالا و به صورت خانا الزامی می‌باشد:</p>
+          <p className="text-xs text-gray-400">جهت شروع فرآیند اداری، بارگذاری مدارک زیر با کیفیت بالا و به صورت خوانا الزامی می‌باشد:</p>
 
           <div className="space-y-3">
             {(Array.isArray(service.requiredDocuments) && service.requiredDocuments.length > 0 ? service.requiredDocuments : ['کارت ملی هوشمند']).map((doc, idx) => (

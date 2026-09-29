@@ -1,0 +1,23 @@
+# Build context hygiene — without this, `COPY . .` ships whatever sits in the
+# working tree (a whole node_modules of the *host* platform, the local Postgres
+# data dir, .env secrets, previous build output) into the image and into the
+# build cache key, making every deploy slow and the image wrong.
+node_modules
+**/node_modules
+.git
+.github
+dist
+build
+coverage
+.pgdata*
+.freebuff
+.env*
+!.env.example
+*.log
+*.md
+Dockerfile*
+docker-compose*
+.dockerignore
+.vscode
+.idea
+.DS_Store

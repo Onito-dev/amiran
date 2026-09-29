@@ -14,6 +14,7 @@ interface DashboardAdminProps {
 
 export default function DashboardAdmin({ services, requests, categories, onAddService, onEditService, onDeleteService }: DashboardAdminProps) {
   const [activeMenu, setActiveMenu] = useState<'stats' | 'services' | 'categories'>('stats');
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Service Creator state
   const [showServiceForm, setShowServiceForm] = useState(false);
@@ -37,6 +38,25 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
   const totalRequestsCount = requests.length;
   const completedRequestsCount = requests.filter(r => r.status === 'completed').length;
   const pendingRequestsCount = requests.filter(r => r.status === 'under_review' || r.status === 'in_progress').length;
+  const unpaidRevenue = requests
+    .filter(r => r.invoice?.status === 'unpaid')
+    .reduce((sum, r) => sum + (r.invoice?.amount || 0), 0);
+
+  // Live status distribution — computed from the real cases, never hardcoded.
+  const STATUS_ROWS: { key: ServiceRequest['status']; label: string; bar: string }[] = [
+    { key: 'pending', label: 'در انتظار بررسی', bar: 'bg-slate-400' },
+    { key: 'waiting_for_documents', label: 'نیازمند اصلاح مدارک', bar: 'bg-amber-500' },
+    { key: 'under_review', label: 'در حال بررسی کارشناسی', bar: 'bg-blue-500' },
+    { key: 'in_progress', label: 'در حال انجام', bar: 'bg-purple-600' },
+    { key: 'completed', label: 'تکمیل‌شده', bar: 'bg-emerald-500' },
+    { key: 'rejected', label: 'رد‌شده', bar: 'bg-rose-500' },
+    { key: 'cancelled', label: 'لغو‌شده', bar: 'bg-slate-300' },
+  ];
+  const statusBreakdown = STATUS_ROWS.map((row) => ({
+    ...row,
+    count: requests.filter((r) => r.status === row.key).length,
+  }));
+  const maxStatusCount = Math.max(1, ...statusBreakdown.map((s) => s.count));
 
   const handleAddField = () => {
     setFormSchema((prev) => [
@@ -84,7 +104,7 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
   const handleSaveService = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !price || !description) {
-      alert("لطفاً اطلاعات اصلی خدمت را پر کنید.");
+      setFeedback({ type: 'error', text: 'لطفاً عنوان، توضیحات و تعرفه خدمت را کامل کنید.' });
       return;
     }
 
@@ -106,10 +126,10 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
 
     if (editingServiceId) {
       onEditService(editingServiceId, payload);
-      alert("خدمت با موفقیت ویرایش شد.");
+      setFeedback({ type: 'success', text: 'تغییرات خدمت ذخیره و کاتالوگ بروزرسانی شد.' });
     } else {
       onAddService(payload);
-      alert("خدمت جدید با موفقیت اضافه شد.");
+      setFeedback({ type: 'success', text: 'خدمت جدید با موفقیت به کاتالوگ اضافه شد.' });
     }
 
     setShowServiceForm(false);
@@ -154,7 +174,27 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
 
         {/* Content Panel */}
         <div className="lg:col-span-9 space-y-6">
-          
+
+          {/* Action feedback (replaces blocking browser alerts) */}
+          {feedback && (
+            <div
+              className={`rounded-2xl border p-3.5 text-xs font-bold flex items-center justify-between gap-3 animate-fade-in ${
+                feedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-700'
+              }`}
+            >
+              <span>{feedback.text}</span>
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                className="text-[11px] underline shrink-0 cursor-pointer"
+              >
+                بستن
+              </button>
+            </div>
+          )}
+
           {/* Service Editor Form Modal-like inline layout */}
           {showServiceForm ? (
             <div className="sleek-card p-6 sm:p-8 space-y-6">
@@ -380,40 +420,46 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
                 </div>
               </div>
 
-              {/* Custom SVG Graphical Charting for linear progress (Finance + Flow) */}
+              {/* Real status distribution of every case in the system (no demo data) */}
               <div className="sleek-card p-6 space-y-4">
-                <h3 className="text-xs font-bold text-slate-800">تحلیل نموداری تراکنش‌های وصولی</h3>
-                <p className="text-xs text-gray-400">فروش خدمات اداری بر اساس روزهای هفته جاری:</p>
-
-                {/* SVG Graph */}
-                <div className="w-full h-44 bg-slate-50 rounded-2xl border border-slate-100/80 p-4 flex items-end relative overflow-hidden">
-                  {/* Grid Lines */}
-                  <div className="absolute inset-0 flex flex-col justify-between p-4 pointer-events-none opacity-20">
-                    <div className="border-b border-gray-300 w-full h-px"></div>
-                    <div className="border-b border-gray-300 w-full h-px"></div>
-                    <div className="border-b border-gray-300 w-full h-px"></div>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-800">وضعیت لحظه‌ای پرونده‌های سامانه</h3>
+                    <p className="text-xs text-gray-400 mt-1">
+                      توزیع {formatNumber(totalRequestsCount)} پرونده ثبت‌شده بر اساس وضعیت جاری کارتابل.
+                    </p>
                   </div>
-
-                  {/* Draw Custom Graph Bars in SVG/HTML for absolute responsiveness */}
-                  <div className="w-full h-full flex justify-around items-end z-10">
-                    {[
-                      { day: "شنبه", amount: 190000, h: "h-1/5 bg-purple-500" },
-                      { day: "یکشنبه", amount: 380000, h: "h-2/5 bg-purple-500" },
-                      { day: "دوشنبه", amount: 95000, h: "h-1/6 bg-purple-500" },
-                      { day: "سه‌شنبه", amount: 1450000, h: "h-5/6 bg-gradient-to-t from-purple-800 to-[#9c27b0] shadow-lg" },
-                      { day: "چهارشنبه", amount: 480000, h: "h-2/4 bg-purple-500" },
-                      { day: "پنجشنبه", amount: 200000, h: "h-1/4 bg-purple-500" }
-                    ].map((item, idx) => (
-                      <div key={idx} className="flex flex-col items-center gap-1.5 w-12 text-center group">
-                        <span className="text-[9px] font-mono font-bold text-gray-500 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900 text-white px-1.5 py-0.5 rounded shadow-sm -mt-6 absolute">
-                          {formatNumber(item.amount)}
-                        </span>
-                        <div className={`w-6 rounded-lg transition-all duration-300 ${item.h}`} />
-                        <span className="text-[10px] font-bold text-gray-400">{item.day}</span>
-                      </div>
-                    ))}
+                  <div className="text-left shrink-0">
+                    <span className="text-[10px] text-gray-400 block">مطالبات وصول‌نشده:</span>
+                    <span className="text-xs font-black text-amber-700 font-mono">{formatPrice(unpaidRevenue)}</span>
                   </div>
                 </div>
+
+                <div className="space-y-3 pt-1">
+                  {statusBreakdown.map((row) => (
+                    <div key={row.key} className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span className={row.count > 0 ? 'text-slate-800' : 'text-slate-400'}>{row.label}</span>
+                        <span className="font-mono text-slate-500">{formatNumber(row.count)} پرونده</span>
+                      </div>
+                      <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${row.bar}`}
+                          style={{ width: `${(row.count / maxStatusCount) * 100}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {totalRequestsCount === 0 && (
+                  <div className="bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-6 text-center">
+                    <p className="text-xs font-black text-slate-700">هنوز پرونده‌ای ثبت نشده است</p>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      به‌محض ثبت اولین درخواست توسط متقاضیان، آمار و نمودارهای این بخش به‌صورت زنده به‌روزرسانی می‌شود.
+                    </p>
+                  </div>
+                )}
               </div>
 
             </div>

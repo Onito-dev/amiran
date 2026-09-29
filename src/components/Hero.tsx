@@ -49,6 +49,12 @@ export default function Hero({ services, onSearch, onExplore, onSelectService }:
   // Find selected service for calculator
   const selectedService = services.find(s => s.id === selectedServiceId) || services[0] || null;
 
+  // Quick tags are built from the LIVE catalog so every tag always returns a
+  // result. (Hardcoded marketing tags used to lead to empty search pages.)
+  const quickTags = services.length > 0
+    ? services.slice(0, 5).map((s) => s.title)
+    : [];
+
   return (
     <div className="relative overflow-hidden pt-8 pb-14 md:pt-14 md:pb-20 bg-gradient-to-b from-[#fbfbfe] via-[#faf8fc] to-[#f8fafc] rtl-dir border-b border-purple-100/60">
       
@@ -77,7 +83,8 @@ export default function Hero({ services, onSearch, onExplore, onSelectService }:
 
             {/* Main Title */}
             <div className="space-y-3.5">
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 leading-[1.28] tracking-tight">
+              {/* text-balance keeps the gradient line from leaving a single orphan word */}
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 leading-[1.32] tracking-tight text-balance">
                 انجام خدمات اداری و ثبتی؛ <br />
                 <span className="bg-gradient-to-r from-purple-800 via-[#9c27b0] to-purple-600 bg-clip-text text-transparent">
                   سریع، قانونی و بدون نیاز به مراجعه حضوری
@@ -108,26 +115,22 @@ export default function Hero({ services, onSearch, onExplore, onSelectService }:
                 </button>
               </div>
 
-              {/* Quick Tags */}
-              <div className="flex items-center gap-1.5 flex-wrap text-xs">
-                <span className="text-[11px] font-bold text-slate-400 ml-1">خدمات پرتقاضا:</span>
-                {[
-                  'کارت سوخت المثنی',
-                  'ثبت نام سجام',
-                  'اظهارنامه مالیاتی',
-                  'تأسیس شرکت',
-                  'کارت بهداشت'
-                ].map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => handleQuickTagClick(tag)}
-                    className="bg-white hover:bg-purple-50 hover:text-purple-900 text-[#9c27b0] border border-purple-200/80 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all shadow-2xs cursor-pointer"
-                  >
-                    {tag}
-                  </button>
-                ))}
-              </div>
+              {/* Quick Tags — sourced from the live service catalog */}
+              {quickTags.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                  <span className="text-[11px] font-bold text-slate-400 ml-1">خدمات پرتقاضا:</span>
+                  {quickTags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => handleQuickTagClick(tag)}
+                      className="bg-white hover:bg-purple-50 hover:text-purple-900 text-[#9c27b0] border border-purple-200/80 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all shadow-2xs cursor-pointer"
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              )}
             </form>
 
             {/* Action Buttons */}
@@ -259,7 +262,12 @@ export default function Hero({ services, onSearch, onExplore, onSelectService }:
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs sm:text-sm font-black text-slate-900">+۳۰ خدمت اداری و ثبتی</p>
+              {/* Count comes from the live catalog — never a hardcoded marketing number */}
+              <p className="text-xs sm:text-sm font-black text-slate-900">
+                {services.length > 0
+                  ? `${formatNumber(services.length)} خدمت فعال در کاتالوگ`
+                  : 'کاتالوگ خدمات اداری و ثبتی'}
+              </p>
               <p className="text-[11px] text-slate-500 font-medium mt-0.5">پوشش امور شرکت‌ها، مالیات و اصناف</p>
             </div>
           </div>
@@ -290,7 +298,7 @@ export default function Hero({ services, onSearch, onExplore, onSelectService }:
             </div>
             <div>
               <p className="text-xs sm:text-sm font-black text-slate-900">اتصال شاپرک و امنیت اسناد</p>
-              <p className="text-[11px] text-slate-500 font-medium mt-0.5">تراکنش رسمی و رمزنگاری کامل داده‌ها</p>
+              <p className="text-[11px] text-slate-500 font-medium mt-0.5">تراکنش رسمی و انتقال امن داده‌ها</p>
             </div>
           </div>
         </div>

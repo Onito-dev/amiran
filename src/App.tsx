@@ -5,13 +5,14 @@ import ServiceCatalog from './components/ServiceCatalog.js';
 import ServiceCatalogPage from './components/ServiceCatalogPage.js';
 import ServiceDetail from './components/ServiceDetail.js';
 import AuthModal from './components/AuthModal.js';
+import StaffPortal from './components/StaffPortal.js';
 
-// Heavy, role-gated views are code-split so the landing page stays light
+// Heavy, role-gated views are code-split so the landing page stays light.
+// The staff panels are NOT imported here any more: they belong to the separate
+// /admin bundle and are lazily loaded by StaffPortal.
 const RequestWizard = lazy(() => import('./components/RequestWizard.js'));
 const DashboardUser = lazy(() => import('./components/DashboardUser.js'));
-const DashboardOperator = lazy(() => import('./components/DashboardOperator.js'));
-const DashboardAdmin = lazy(() => import('./components/DashboardAdmin.js'));
-import { User, Service, ServiceRequest, Notification } from './types.js';
+import { User, Service, ServiceRequest, Notification, PublicTracking } from './types.js';
 import { getJalaliDate, formatNumber, formatPrice } from './utils/jalali.js';
 import { apiFetch, getToken, setToken } from './utils/api.js';
 import {
@@ -20,6 +21,24 @@ import {
   Lock, Sparkles, Building2, PhoneCall, Check, ExternalLink, Shield, FileCheck,
   Search, CheckCircle, AlertCircle
 } from 'lucide-react';
+
+// Human-readable labels for the public tracking status pill
+const TRACKING_STATUS_LABELS: Record<string, string> = {
+  pending: 'ثبت‌شده — در انتظار بررسی',
+  waiting_for_documents: 'نیازمند اصلاح یا تکمیل مدارک',
+  under_review: 'در حال بررسی کارشناسی',
+  in_progress: 'در حال انجام امور اداری',
+  completed: 'تکمیل‌شده و تحویل اسناد',
+  rejected: 'رد‌شده',
+  cancelled: 'لغو‌شده',
+};
+
+function trackingStatusClasses(status: string): string {
+  if (status === 'completed') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  if (status === 'rejected' || status === 'cancelled') return 'bg-rose-50 text-rose-700 border-rose-200';
+  if (status === 'waiting_for_documents') return 'bg-amber-50 text-amber-800 border-amber-200';
+  return 'bg-purple-100 text-purple-900 border-purple-200';
+}
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -38,18 +57,45 @@ export default function App() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [faqOpen, setFaqOpen] = useState<Record<number, boolean>>({ 0: true });
 
+  // Portal split: /admin is a separate application surface with its own sign-in.
+  const [isStaffPortal, setIsStaffPortal] = useState(() =>
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')
+  );
+  // false until the stored session has been validated (prevents a login flash)
+  const [sessionChecked, setSessionChecked] = useState(false);
+
   // Home Quick Tracking State
   const [homeTrackingCode, setHomeTrackingCode] = useState('');
-  const [homeTrackingResult, setHomeTrackingResult] = useState<ServiceRequest | null>(null);
+  const [homeTrackingResult, setHomeTrackingResult] = useState<PublicTracking | null>(null);
   const [homeTrackingSearched, setHomeTrackingSearched] = useState(false);
+  const [homeTrackingLoading, setHomeTrackingLoading] = useState(false);
+  const [homeTrackingError, setHomeTrackingError] = useState<string | null>(null);
 
-  // Public case tracking: only real cases from the database — no demo data.
-  const handleHomeTrackingSearch = (codeToSearch?: string) => {
+  // Public case tracking — works for guests too, via the public /api/v1/track
+  // endpoint (the advertised «استعلام بدون نیاز به ورود» flow).
+  const handleHomeTrackingSearch = async (codeToSearch?: string) => {
     const code = (codeToSearch || homeTrackingCode).trim();
     if (!code) return;
+
     setHomeTrackingSearched(true);
-    const found = requests.find(r => r.trackingCode?.toLowerCase() === code.toLowerCase() || r.id === code);
-    setHomeTrackingResult(found || null);
+    setHomeTrackingError(null);
+    setHomeTrackingLoading(true);
+
+    try {
+      const res = await apiFetch(`/api/v1/track/${encodeURIComponent(code)}`, { auth: false });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setHomeTrackingResult(null);
+        setHomeTrackingError(res.status === 404 ? null : (data.error || 'خطا در استعلام وضعیت پرونده'));
+        return;
+      }
+      setHomeTrackingResult(data.tracking || null);
+    } catch {
+      setHomeTrackingResult(null);
+      setHomeTrackingError('عدم برقراری ارتباط با سرور. لطفاً مجدداً تلاش کنید.');
+    } finally {
+      setHomeTrackingLoading(false);
+    }
   };
 
   // Browser and Mobile back button support via popstate
@@ -59,6 +105,8 @@ export default function App() {
     }
 
     const handlePopState = (event: PopStateEvent) => {
+      // Keep the /admin vs public split in sync with the browser history
+      setIsStaffPortal(window.location.pathname.startsWith('/admin'));
       if (event.state && event.state.view) {
         setActiveView(event.state.view);
         if (event.state.serviceId) {
@@ -87,6 +135,29 @@ export default function App() {
     setSelectedService(service);
     window.history.pushState({ view, serviceId: service?.id || null }, '', window.location.pathname);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Staff always land in the dedicated portal; customers use the SPA dashboard.
+  const isStaffUser = (user: User | null): boolean =>
+    !!user && (user.role === 'admin' || user.role === 'operator');
+
+  const goToDashboard = (user: User | null = currentUser) => {
+    if (isStaffUser(user)) {
+      window.location.href = '/admin';
+      return;
+    }
+    navigateTo('dashboard');
+  };
+
+  const openStaffPortal = () => {
+    window.location.href = '/admin';
+  };
+
+  const openPublicSite = () => {
+    window.history.pushState({ view: 'home', serviceId: null }, '', '/');
+    setIsStaffPortal(false);
+    setActiveView('home');
+    window.scrollTo({ top: 0 });
   };
 
   // Fetch initial services & requests on load
@@ -133,9 +204,11 @@ export default function App() {
         }
       } catch {
         setToken(null);
+      } finally {
+        setSessionChecked(true);
       }
     };
-    restoreSession();
+    restoreSession().finally(() => setSessionChecked(true));
   }, []);
 
   // Load real notifications from the server for the logged-in user
@@ -199,10 +272,19 @@ export default function App() {
 
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
-    if (user.role === 'customer') {
+    if (isStaffUser(user)) {
+      // Staff keep their own surface: never render a staff dashboard inside the public shell.
+      if (!isStaffPortal) {
+        window.location.href = '/admin';
+        return;
+      }
+      setSessionChecked(true);
       navigateTo('home');
+    } else if (isStaffPortal) {
+      // A customer somehow authenticated in the portal — send them back to the site.
+      openPublicSite();
     } else {
-      navigateTo('dashboard');
+      navigateTo('home');
     }
 
     setNotifications([
@@ -222,7 +304,7 @@ export default function App() {
     setToken(null);
     setCurrentUser(null);
     setRequests([]);
-    navigateTo('home');
+    if (!isStaffPortal) navigateTo('home');
     setNotifications([]);
   };
 
@@ -336,6 +418,36 @@ export default function App() {
     setFaqOpen(prev => ({ ...prev, [idx]: !prev[idx] }));
   };
 
+  // ----------------------------------------------------------------
+  // /admin — the staff surface. It never renders public chrome, public
+  // marketing content, or a customer dashboard.
+  // ----------------------------------------------------------------
+  if (isStaffPortal) {
+    return (
+      <Suspense fallback={
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+          <div className="w-10 h-10 border-4 border-slate-700 border-t-amber-400 rounded-full animate-spin"></div>
+        </div>
+      }>
+        <StaffPortal
+          sessionChecked={sessionChecked}
+          currentUser={currentUser}
+          services={services}
+          requests={requests}
+          categories={categories}
+          onLoginSuccess={handleLoginSuccess}
+          onLogout={handleLogout}
+          onOpenSite={openPublicSite}
+          onAddService={handleAddService}
+          onEditService={handleEditService}
+          onDeleteService={handleDeleteService}
+          onUpdateStatus={handleUpdateStatus}
+          onSendMessage={handleSendMessage}
+        />
+      </Suspense>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#fafafa] text-gray-900 font-sans flex flex-col justify-between">
 
@@ -345,12 +457,34 @@ export default function App() {
         onOpenAuth={() => setShowAuthModal(true)}
         onLogout={handleLogout}
         onNavigateHome={() => navigateTo('home')}
-        onNavigateDashboard={() => navigateTo('dashboard')}
+        onNavigateDashboard={() => goToDashboard()}
         onNavigateCatalog={() => navigateTo('catalog')}
         activeView={activeView}
         notifications={notifications}
         onMarkNotificationsRead={() => setNotifications(prev => prev.map(n => ({ ...n, read: true })))}
       />
+
+      {/* Staff notice: management tooling lives behind /admin, not here */}
+      {isStaffUser(currentUser) && (
+        <div className="bg-slate-900 border-b border-slate-800">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rtl-dir text-right">
+            <p className="text-[11px] font-bold text-slate-300 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                شما با حساب {currentUser?.role === 'admin' ? 'مدیر کل سامانه' : 'کارشناس پرونده'} وارد شده‌اید —
+                این صفحه سایت عمومی است.
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={openStaffPortal}
+              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black transition-colors cursor-pointer shrink-0"
+            >
+              ورود به پنل مدیریت
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2. Main Body Content Switcher */}
       <main className="flex-grow">
@@ -406,17 +540,18 @@ export default function App() {
                           type="text"
                           value={homeTrackingCode}
                           onChange={(e) => setHomeTrackingCode(e.target.value)}
-                          placeholder="کد پیگیری پرونده را وارد کنید (مثال: AMR-1001)..."
+                          placeholder={"کد پیگیری پرونده را وارد کنید (مثال: \u2066AM-10290538\u2069)"}
                           className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white rounded-2xl pr-10 pl-4 py-3 text-xs sm:text-sm font-bold text-slate-800 outline-none transition-all font-mono"
                         />
                       </div>
                       <button
                         type="button"
                         onClick={() => handleHomeTrackingSearch()}
-                        className="bg-[#9c27b0] hover:bg-purple-800 text-white font-black text-xs sm:text-sm px-6 py-3 rounded-2xl transition-all shadow-md shadow-purple-900/15 flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                        disabled={homeTrackingLoading}
+                        className="bg-[#9c27b0] hover:bg-purple-800 disabled:opacity-60 disabled:cursor-not-allowed text-white font-black text-xs sm:text-sm px-6 py-3 rounded-2xl transition-all shadow-md shadow-purple-900/15 flex items-center justify-center gap-2 shrink-0 cursor-pointer"
                       >
                         <Search className="w-4 h-4" />
-                        <span>استعلام وضعیت پرونده</span>
+                        <span>{homeTrackingLoading ? 'در حال استعلام…' : 'استعلام وضعیت پرونده'}</span>
                       </button>
                     </div>
 
@@ -427,7 +562,24 @@ export default function App() {
                     {/* Tracking Result View */}
                     {homeTrackingSearched && (
                       <div className="pt-5 border-t border-slate-100">
-                        {homeTrackingResult ? (
+                        {homeTrackingLoading ? (
+                          <div className="text-center py-8 space-y-3">
+                            <div className="w-8 h-8 border-4 border-purple-100 border-t-[#9c27b0] rounded-full animate-spin mx-auto"></div>
+                            <p className="text-xs font-bold text-slate-600">در حال استعلام وضعیت پرونده از سامانه…</p>
+                          </div>
+                        ) : homeTrackingError ? (
+                          <div className="text-center py-8 text-slate-500 space-y-2 bg-rose-50/60 rounded-2xl border border-rose-200/80">
+                            <AlertCircle className="w-9 h-9 text-rose-500 mx-auto" />
+                            <p className="text-xs font-black text-slate-800">{homeTrackingError}</p>
+                            <button
+                              type="button"
+                              onClick={() => handleHomeTrackingSearch()}
+                              className="text-[11px] font-black text-[#9c27b0] hover:text-purple-800 underline cursor-pointer"
+                            >
+                              تلاش مجدد
+                            </button>
+                          </div>
+                        ) : homeTrackingResult ? (
                           <div className="bg-gradient-to-br from-purple-50/40 via-white to-slate-50 rounded-2xl p-5 sm:p-6 border border-purple-200/80 space-y-5">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-purple-100">
                               <div>
@@ -441,11 +593,8 @@ export default function App() {
                                   متقاضی: <strong className="text-slate-700">{homeTrackingResult.customerName}</strong> | تاریخ ثبت: {homeTrackingResult.submittedAt}
                                 </p>
                               </div>
-                              <span className={`self-start sm:self-auto px-3.5 py-1.5 rounded-full text-xs font-black border ${homeTrackingResult.status === 'completed'
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                  : 'bg-purple-100 text-purple-900 border-purple-200'
-                                }`}>
-                                {homeTrackingResult.status === 'completed' ? 'تکمیل شده و تحویل اسناد' : 'در حال بررسی کارشناسی'}
+                              <span className={`self-start sm:self-auto px-3.5 py-1.5 rounded-full text-xs font-black border ${trackingStatusClasses(homeTrackingResult.status)}`}>
+                                {TRACKING_STATUS_LABELS[homeTrackingResult.status] || 'در حال بررسی'}
                               </span>
                             </div>
 
@@ -479,7 +628,7 @@ export default function App() {
                                 type="button"
                                 onClick={() => {
                                   if (currentUser) {
-                                    navigateTo('dashboard');
+                                    goToDashboard();
                                   } else {
                                     setShowAuthModal(true);
                                   }
@@ -618,8 +767,8 @@ export default function App() {
                       },
                       {
                         icon: Lock,
-                        title: "حریم خصوصی و رمزنگاری اسناد هویتی",
-                        desc: "کلیه مدارک شما با استانداردهای امنیتی HTTPS ذخیره شده و فقط شما و کارشناس پرونده اجازه مشاهده آن‌ها را دارید.",
+                        title: "حریم خصوصی و کنترل دسترسی به اسناد",
+                        desc: "انتقال مدارک روی بستر امن HTTPS انجام می‌شود و مشاهدهٔ هر سند فقط برای شما و کارشناس همان پرونده مجاز است.",
                         badge: "امنیت داده‌ها",
                         color: "text-emerald-600 bg-emerald-50 border-emerald-100"
                       },
@@ -768,6 +917,8 @@ export default function App() {
             />
           )}
 
+          {/* The public shell only ever renders the customer dashboard. Staff
+              panels live exclusively behind /admin. */}
           {activeView === 'dashboard' && currentUser && (
             currentUser.role === 'customer' ? (
               <DashboardUser
@@ -778,23 +929,26 @@ export default function App() {
                 onRefreshRequests={refreshRequests}
                 onUserUpdate={(u) => setCurrentUser(u)}
               />
-            ) : currentUser.role === 'operator' ? (
-              <DashboardOperator
-                requests={requests}
-                services={services}
-                currentUser={currentUser}
-                onUpdateStatus={handleUpdateStatus}
-                onSendMessage={handleSendMessage}
-              />
             ) : (
-              <DashboardAdmin
-                services={services}
-                requests={requests}
-                categories={categories}
-                onAddService={handleAddService}
-                onEditService={handleEditService}
-                onDeleteService={handleDeleteService}
-              />
+              <div className="max-w-2xl mx-auto px-4 py-20 text-center space-y-4 rtl-dir text-right">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center">
+                  <ShieldCheck className="w-7 h-7 text-amber-600" />
+                </div>
+                <h2 className="text-base font-black text-slate-900 text-center">پنل مدیریت از سایت عمومی جدا است</h2>
+                <p className="text-xs text-slate-600 leading-relaxed font-medium text-center">
+                  حساب شما دارای دسترسی مدیریتی است. برای مشاهده آمار، مدیریت خدمات و پرونده‌ها به
+                  درگاه اختصاصی مدیریت وارد شوید.
+                </p>
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    onClick={openStaffPortal}
+                    className="px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black transition-colors cursor-pointer"
+                  >
+                    ورود به پنل مدیریت
+                  </button>
+                </div>
+              </div>
             )
           )}
         </Suspense>
@@ -829,12 +983,23 @@ export default function App() {
           </div>
 
           <div className="space-y-3">
-            <h4 className="text-white text-xs font-bold">دسته‌بندی خدمات محبوب</h4>
+            <h4 className="text-white text-xs font-bold">دسته‌بندی‌های فعال کاتالوگ</h4>
             <ul className="space-y-2 text-xs text-slate-400">
-              <li>ثبت نام سجام و بورس</li>
-              <li>تنظیم اظهارنامه مالیاتی اصناف</li>
-              <li>صدور کارت سوخت المثنی خودرو</li>
-              <li>تأسیس شرکت با مسئولیت محدود</li>
+              {categories.length === 0 ? (
+                <li className="text-slate-500">در حال بارگذاری دسته‌بندی‌ها…</li>
+              ) : (
+                categories.slice(0, 5).map((cat) => (
+                  <li key={cat}>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('catalog')}
+                      className="hover:text-white transition-colors cursor-pointer text-right"
+                    >
+                      {cat}
+                    </button>
+                  </li>
+                ))
+              )}
             </ul>
           </div>
 

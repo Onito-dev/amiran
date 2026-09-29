@@ -441,7 +441,7 @@ export default function PaymentGateway({
 
             <div className="flex items-center gap-2 text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-2.5">
               <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span>پروتکل رمزنگاری امن SSL و اتصال مستقیم به سوئیچ مرکزی شاپرک بانک مرکزی.</span>
+              <span>اتصال امن SSL و پرداخت از طریق درگاه رسمی زرین‌پال (دارای مجوز شاپرک).</span>
             </div>
           </div>
         </div>

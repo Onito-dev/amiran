@@ -6,7 +6,7 @@ import {
   X, Filter, ArrowUpDown, ShieldCheck, Sparkles
 } from 'lucide-react';
 import { getServiceIcon } from '../utils/serviceIcons.js';
-import { formatPrice } from '../utils/jalali.js';
+import { formatPrice, formatNumber } from '../utils/jalali.js';
 
 interface ServiceCatalogPageProps {
   services: Service[];
@@ -72,6 +72,16 @@ export default function ServiceCatalogPage({
       }
     });
   }, [services, selectedCategory, searchTerm, sortBy]);
+
+  // Average turnaround across the active catalog — computed from real service
+  // data instead of a hardcoded claim.
+  const averageDays = useMemo(() => {
+    const days = (services || [])
+      .filter((s) => s && s.isActive !== false && Number(s.estCompletionDays) > 0)
+      .map((s) => Number(s.estCompletionDays));
+    if (days.length === 0) return null;
+    return Math.round(days.reduce((sum, d) => sum + d, 0) / days.length);
+  }, [services]);
 
   // Counts by category
   const categoryCounts = useMemo(() => {
@@ -150,15 +160,17 @@ export default function ServiceCatalogPage({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
             <div className="bg-white/10 backdrop-blur-md border border-white/15 p-3 rounded-2xl">
               <span className="text-[11px] text-purple-200 block font-bold">تعداد کل خدمات:</span>
-              <span className="text-lg sm:text-xl font-black text-white">{categoryCounts['همه'] || 0} خدمت فعال</span>
+              <span className="text-lg sm:text-xl font-black text-white">{formatNumber(categoryCounts['همه'] || 0)} خدمت فعال</span>
             </div>
             <div className="bg-white/10 backdrop-blur-md border border-white/15 p-3 rounded-2xl">
               <span className="text-[11px] text-purple-200 block font-bold">دسته‌بندی‌های تخصصی:</span>
-              <span className="text-lg sm:text-xl font-black text-white">{categories.length} گروه موضوعی</span>
+              <span className="text-lg sm:text-xl font-black text-white">{formatNumber(categories.length)} گروه موضوعی</span>
             </div>
             <div className="bg-white/10 backdrop-blur-md border border-white/15 p-3 rounded-2xl">
               <span className="text-[11px] text-purple-200 block font-bold">میانگین زمان انجام:</span>
-              <span className="text-lg sm:text-xl font-black text-white">۱ ساعت</span>
+              <span className="text-lg sm:text-xl font-black text-white">
+                {averageDays === null ? '—' : `حدود ${formatNumber(averageDays)} روز کاری`}
+              </span>
             </div>
             <div className="bg-white/10 backdrop-blur-md border border-white/15 p-3 rounded-2xl">
               <span className="text-[11px] text-purple-200 block font-bold">تضمین و پشتیبانی:</span>
@@ -261,7 +273,7 @@ export default function ServiceCatalogPage({
               <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
                 selectedCategory === 'همه' ? 'bg-white/25 text-white' : 'bg-slate-200/80 text-slate-600'
               }`}>
-                {categoryCounts['همه'] || 0}
+                {formatNumber(categoryCounts['همه'] || 0)}
               </span>
             </button>
 
@@ -279,7 +291,7 @@ export default function ServiceCatalogPage({
                 <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
                   selectedCategory === cat ? 'bg-white/25 text-white' : 'bg-slate-200/80 text-slate-600'
                 }`}>
-                  {categoryCounts[cat] || 0}
+                  {formatNumber(categoryCounts[cat] || 0)}
                 </span>
               </button>
             ))}
@@ -290,7 +302,7 @@ export default function ServiceCatalogPage({
         {/* Status Bar: Results summary */}
         <div className="flex items-center justify-between py-4 px-1 text-xs text-slate-500 font-bold">
           <div>
-            نمایش <span className="text-[#9c27b0] font-black">{filteredAndSortedServices.length}</span> خدمت از مجموع {categoryCounts['همه']} خدمت فعال
+            نمایش <span className="text-[#9c27b0] font-black">{formatNumber(filteredAndSortedServices.length)}</span> خدمت از مجموع {formatNumber(categoryCounts['همه'])} خدمت فعال
             {selectedCategory !== 'همه' && <span> در دسته «{selectedCategory}»</span>}
             {searchTerm && <span> برای عبارت «{searchTerm}»</span>}
           </div>

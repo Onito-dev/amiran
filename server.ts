@@ -4,7 +4,6 @@ import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 import multer from "multer";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import { Service, ServiceRequest, User, Message, UploadedFile, TimelineEvent, Invoice } from "./src/types";
 import { db } from "./src/db/index";
@@ -325,8 +324,9 @@ app.use("/api", async (req, res, next) => {
 const IPPANEL_API_KEY = process.env.IPPANEL_API_KEY || process.env.IPPANEL_TOKEN || "";
 
 // SECURITY: exposes OTP codes in API responses for development only.
-// Must remain unset/false in production.
-const ALLOW_DEV_OTP = process.env.ALLOW_DEV_OTP === "true";
+// Forced off under NODE_ENV=production so a stray env var in the host panel can
+// never leak live OTP codes (same guard as ZARINPAL_SANDBOX below).
+const ALLOW_DEV_OTP = process.env.ALLOW_DEV_OTP === "true" && process.env.NODE_ENV !== "production";
 
 const IPPANEL_PATTERN_CODE = process.env.IPPANEL_PATTERN_CODE || "w4yrvm5xgddjxqz";
 const IPPANEL_FROM_NUMBER = process.env.IPPANEL_FROM_NUMBER || "+983000505";
@@ -512,18 +512,44 @@ async function sendIppanelPatternSms(
 // API ROUTES (PostgreSQL Database Powered)
 // ----------------------------------------------------
 
+// ----------------------------------------------------
+// AUTH SCOPE — the public site and the /admin portal are two separate doors.
+// The public door only admits customers; the /admin door only admits staff
+// (admin == مدیر کل, operator == کارشناس). Every OTP request carries the door
+// it came from so a number can never authenticate through the wrong one.
+// ----------------------------------------------------
+type AuthScope = "customer" | "staff";
+
+function parseAuthScope(value: any): AuthScope {
+  return value === "staff" ? "staff" : "customer";
+}
+
+function isStaffRole(role: any): boolean {
+  return role === "admin" || role === "operator";
+}
+
+const WRONG_DOOR_CUSTOMER = "این شماره در فهرست کاربران مدیریتی سامانه ثبت نشده است. در صورت نیاز با مدیر ارشد سامانه تماس بگیرید.";
+const WRONG_DOOR_STAFF = "این شماره متعلق به کاربران مدیریتی سامانه است و از درگاه ورود عمومی پذیرفته نمی‌شود. لطفاً از درگاه اختصاصی مدیریت (نشانی /admin) وارد شوید.";
+
+async function findAccountByPhone(phoneNumber: string) {
+  try {
+    const rows = await db.select().from(users).where(eq(users.phoneNumber, phoneNumber));
+    return rows[0] || null;
+  } catch (err) {
+    console.error("Auth scope account lookup error:", err);
+    return null;
+  }
+}
+
 // Auth SMS & OTP Config API
+// SECURITY: this endpoint is public, so it only reports WHICH delivery mode is
+// active. Pattern codes, sender lines and gateway URLs are provider internals
+// and must never be handed to the browser.
 app.get("/api/v1/auth/config", (req, res) => {
   const gatewayMode = isGatewayConfigured();
   res.json({
     provider: gatewayMode ? "Central OTP & SMS Gateway" : "IPPanel Edge API v1",
-    gateway: gatewayMode
-      ? { baseUrl: OTP_GATEWAY_URL, purpose: OTP_GATEWAY_PURPOSE }
-      : null,
-    patternCode: IPPANEL_PATTERN_CODE,
-    fromNumber: IPPANEL_FROM_NUMBER,
-    patternText: "به امیران خوش آمدید 🧡\nکد تایید:%code%",
-    hasApiKey: !!IPPANEL_API_KEY,
+    gateway: gatewayMode ? { purpose: OTP_GATEWAY_PURPOSE } : null,
     ttlSeconds: 120,
     resendCooldownSeconds: 60,
   });
@@ -540,6 +566,16 @@ app.post("/api/v1/auth/send-otp", rateLimiter(15, 60000), async (req, res) => {
 
   if (!isValidIranianMobile(phoneNumber)) {
     return res.status(400).json({ error: "فرمت شماره همراه وارد شده معتبر نیست (مثال: 09123456789)" });
+  }
+
+  // Portal split: reject the wrong door BEFORE spending an SMS credit.
+  const scope = parseAuthScope((req.body || {}).scope);
+  const account = await findAccountByPhone(phoneNumber);
+  if (scope === "staff" && (!account || !isStaffRole(account.role))) {
+    return res.status(403).json({ success: false, error: WRONG_DOOR_CUSTOMER });
+  }
+  if (scope === "customer" && account && isStaffRole(account.role)) {
+    return res.status(403).json({ success: false, error: WRONG_DOOR_STAFF, portal: "/admin" });
   }
 
   await cleanupExpiredOtps();
@@ -654,8 +690,7 @@ app.post("/api/v1/auth/send-otp", rateLimiter(15, 60000), async (req, res) => {
   if (!sendResult.success && sendResult.isLive) {
     return res.status(500).json({
       success: false,
-      error: `خطا در ارسال پیامک با وب‌سرویس IPPanel: ${sendResult.error}`,
-      patternCode: IPPANEL_PATTERN_CODE,
+      error: `خطا در ارسال پیامک با وب‌سرویس پیامک: ${sendResult.error}`,
     });
   }
 
@@ -667,7 +702,6 @@ app.post("/api/v1/auth/send-otp", rateLimiter(15, 60000), async (req, res) => {
     expiresIn: 120,
     isLive: sendResult.isLive,
     messageId: sendResult.messageId,
-    patternCode: IPPANEL_PATTERN_CODE,
     // SECURITY: devCode is only exposed when explicitly enabled via ALLOW_DEV_OTP=true.
     // Never enable this in production.
     devCode: ALLOW_DEV_OTP ? code : undefined,
@@ -685,8 +719,21 @@ app.post("/api/v1/auth/verify-otp", rateLimiter(25, 60000), async (req, res) => 
   phoneNumber = normalizeIranianMobile(sanitizeInput(String(phoneNumber)));
   const sanitizedCode = sanitizeInput(String(code)).replace(/\D/g, "");
 
+  // Which door is this verification coming from? (public site vs /admin portal)
+  const scope = parseAuthScope((req.body || {}).scope);
+
   if (!isValidIranianMobile(phoneNumber)) {
     return res.status(400).json({ error: "فرمت شماره همراه وارد شده معتبر نیست (مثال: 09123456789)" });
+  }
+
+  // Portal split is enforced BEFORE the code is touched, so a wrong-door attempt
+  // never burns the OTP the user still needs in the correct door.
+  const scopedAccount = await findAccountByPhone(phoneNumber);
+  if (scope === "staff" && (!scopedAccount || !isStaffRole(scopedAccount.role))) {
+    return res.status(403).json({ success: false, error: WRONG_DOOR_CUSTOMER });
+  }
+  if (scope === "customer" && scopedAccount && isStaffRole(scopedAccount.role)) {
+    return res.status(403).json({ success: false, error: WRONG_DOOR_STAFF, portal: "/admin" });
   }
 
   await cleanupExpiredOtps();
@@ -910,6 +957,67 @@ app.post("/api/v1/auth/register", rateLimiter(10, 60000), async (req, res) => {
   } catch (err) {
     console.error("Register API Error:", err);
     res.status(500).json({ error: "خطا در ثبت نام و ذخیره مشخصات" });
+  }
+});
+
+// 2. Public case tracking (no login required)
+// The landing page advertises «استعلام برخط بدون نیاز به ورود», so this endpoint
+// exists for guests. It deliberately exposes ONLY the progress picture: no form
+// data, no documents, no chat, and the applicant name is masked.
+function maskApplicantName(name: string): string {
+  return String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => (part.length <= 1 ? part : part[0] + "•".repeat(Math.min(part.length - 1, 5))))
+    .join(" ");
+}
+
+async function buildPublicTracking(target: typeof serviceRequests.$inferSelect) {
+  const svc = (await db.select().from(services).where(eq(services.id, target.serviceId)))[0];
+  const timeline = Array.isArray(target.timeline) ? (target.timeline as any[]) : [];
+  const last = timeline[timeline.length - 1];
+
+  return {
+    trackingCode: target.trackingCode,
+    serviceTitle: svc?.title || "خدمت اداری",
+    customerName: maskApplicantName(target.customerName),
+    status: target.status,
+    submittedAt: target.createdAt,
+    updatedAt: target.updatedAt,
+    timeline: timeline.map((t, idx) => ({
+      phase: t?.title || t?.status || "به‌روزرسانی پرونده",
+      done: idx < timeline.length - 1,
+      timestamp: t?.timestamp || "",
+    })),
+    notes: last?.description || "",
+  };
+}
+
+app.get("/api/v1/track/:code", rateLimiter(20, 60000), async (req, res) => {
+  const code = sanitizeInput(String(req.params.code || "")).trim().toUpperCase();
+  if (!code) {
+    return res.status(400).json({ error: "کد پیگیری پرونده را وارد کنید." });
+  }
+
+  try {
+    const rows = await db.select().from(serviceRequests).where(eq(serviceRequests.trackingCode, code));
+    let target = rows[0];
+
+    if (!target) {
+      // Fallback: match codes regardless of the casing they were stored with
+      const all = await db.select().from(serviceRequests);
+      target = all.find((r) => String(r.trackingCode).toUpperCase() === code);
+    }
+
+    if (!target) {
+      return res.status(404).json({ error: "پرونده‌ای با کد پیگیری وارد شده یافت نشد." });
+    }
+
+    res.json({ tracking: await buildPublicTracking(target) });
+  } catch (err) {
+    console.error("Public Tracking Error:", err);
+    res.status(500).json({ error: "خطا در استعلام وضعیت پرونده" });
   }
 });
 
@@ -2421,6 +2529,9 @@ export default app;
 // Vite Middleware & SPA serving
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
+    // Imported lazily: Vite is a build/dev-only tool, so the production bundle
+    // must not require() it at startup (keeps the runtime image small).
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -2428,6 +2539,12 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
+    // The compiled server bundle lives inside dist/, so never serve it (nor its
+    // sourcemap) as a static asset — that would expose the whole backend source.
+    app.use((req, res, next) => {
+      if (/\.(cjs|map)$/i.test(req.path)) return res.status(404).end();
+      next();
+    });
     app.use(express.static(distPath));
     app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));

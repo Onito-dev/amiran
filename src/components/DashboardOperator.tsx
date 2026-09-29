@@ -7,7 +7,7 @@ import {
   Star, Award, ThumbsUp, AlertTriangle, Clock, Filter, UserCheck, 
   Download, RefreshCw, Sparkles, Building, ChevronRight, MessageCircle
 } from 'lucide-react';
-import { formatPrice } from '../utils/jalali.js';
+import { formatPrice, formatNumber } from '../utils/jalali.js';
 
 interface DashboardOperatorProps {
   requests: ServiceRequest[];
@@ -88,7 +88,8 @@ export default function DashboardOperator({ requests, services, currentUser, onU
   const { avgRating, totalReviews, reviewedRequests } = useMemo(() => {
     const withReviews = requests.filter(r => r.review && r.review.rating > 0);
     const count = withReviews.length;
-    if (count === 0) return { avgRating: 4.9, totalReviews: 0, reviewedRequests: [] };
+    // No reviews yet => no rating. Never show a placeholder score as if it were real.
+    if (count === 0) return { avgRating: null as number | null, totalReviews: 0, reviewedRequests: [] };
     const sum = withReviews.reduce((acc, curr) => acc + (curr.review?.rating || 5), 0);
     const avg = Number((sum / count).toFixed(1));
     return { avgRating: avg, totalReviews: count, reviewedRequests: withReviews };
@@ -223,10 +224,14 @@ export default function DashboardOperator({ requests, services, currentUser, onU
           <div className="grid grid-cols-3 gap-3 sm:gap-4 text-center">
             <div className="bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/15">
               <div className="flex items-center justify-center gap-1 text-amber-300 mb-0.5">
-                <Star className="w-4 h-4 fill-amber-300" />
-                <span className="text-base font-black">{avgRating}</span>
+                <Star className={`w-4 h-4 ${avgRating === null ? 'text-purple-300/60' : 'fill-amber-300 text-amber-300'}`} />
+                <span className="text-base font-black" title={avgRating === null ? 'هنوز امتیازی ثبت نشده است' : undefined}>
+                  {avgRating === null ? '—' : avgRating}
+                </span>
               </div>
-              <span className="text-[11px] text-purple-200 block">رضایت مراجعین</span>
+              <span className="text-[11px] text-purple-200 block">
+                رضایت مراجعین{totalReviews > 0 ? ` (${totalReviews} نظر)` : ''}
+              </span>
             </div>
 
             <div className="bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/15">
@@ -259,7 +264,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
           <FolderOpen className="w-4 h-4" />
           <span>کارتابل پرونده‌های ارجاعی</span>
           <span className="bg-purple-100 text-purple-900 text-xs px-2 py-0.5 rounded-full font-mono font-bold">
-            {filteredRequests.length}
+            {formatNumber(filteredRequests.length)}
           </span>
         </button>
 
@@ -434,7 +439,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                 <div className="flex justify-between items-center">
                   <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
                     <FileText className="w-4.5 h-4.5 text-[#9c27b0]" />
-                    <span>بررسی اصالت و تایید مدارک بارگذاری شده ({selectedReq.documents.length} مدرک)</span>
+                    <span>بررسی اصالت و تایید مدارک بارگذاری شده ({formatNumber(selectedReq.documents.length)} مدرک)</span>
                   </h3>
                 </div>
 

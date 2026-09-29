@@ -1,20 +1,131 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# امیران — سامانهٔ خدمات اداری و ثبتی آنلاین
 
-# Run and deploy your AI Studio app
+پلتفرم برون‌سپاری خدمات اداری، ثبتی و دولتی: ثبت و پیگیری آنلاین پرونده، بارگذاری مدارک،
+پرداخت، گفتگوی کاربر با کارشناس و دریافت سند نهایی — با کد رهگیری و کارتابل اختصاصی.
 
-This contains everything you need to run your app locally.
+---
 
-View your app in AI Studio: https://ai.studio/apps/f3a4ae19-425c-4b3a-aa1c-708ff83b52ec
+## استک
 
-## Run Locally
+React 19 + Vite (SPA) · Tailwind CSS 4 · Express 4 · Drizzle ORM · PostgreSQL
 
-**Prerequisites:**  Node.js
+بک‌اند یک پروسهٔ Express است (`server.ts`) که هم API را سرو می‌کند و هم باندل فرانت‌اند را
+تحویل می‌دهد. جزئیات کامل در [`architecture_docs.md`](./architecture_docs.md).
 
+---
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## راه‌اندازی محلی
+
+**پیش‌نیاز:** Node.js 22 و npm
+
+```bash
+npm install
+
+# ۱) بالا آوردن پستگرس جاسازی‌شده (بدون نیازی به نصب جداگانه)
+npm run dev:db          # اگر پورت 5432 اشغال است: PGPORT=5433 npm run dev:db
+
+# ۲) ساخت جدول‌ها و داده‌های اولیه
+DATABASE_URL="postgres://postgres:postgres@localhost:5432/amiran" npm run db:init
+
+# ۳) اجرای سرور توسعه (API + فرانت‌اند با HMR روی یک پورت)
+DATABASE_URL="postgres://postgres:postgres@localhost:5432/amiran" npm run dev
+```
+
+سپس `http://localhost:3000`.
+
+> ساخت جدول‌ها و seed **خودکار** است: اولین درخواست API هم آن‌ها را اجرا می‌کند (idempotent)،
+> پس روی دیتابیس خالی هم بدون دستور دستی بالا می‌آید.
+
+### ورود در محیط توسعه
+
+احراز هویت فقط با **کد یک‌بارمصرف پیامکی** است (بدون رمز عبور). برای تست بدون سرویس پیامک:
+
+```bash
+ALLOW_DEV_OTP=true npm run dev     # کد تایید در پاسخ API (devCode) برگردانده می‌شود
+```
+
+`ALLOW_DEV_OTP` زیر `NODE_ENV=production` به‌زور خاموش است و هرگز در پروداکشن کار نمی‌کند.
+
+برای تست جریان واقعی گیت‌وی، شبیه‌ساز محلی:
+
+```bash
+node scripts/mock-otp-gateway.mjs 3900
+```
+
+کاربران اولیه (seed): مدیر `09121111111` و کارشناس `09122222222`.
+
+### دو درگاه ورود
+
+| درگاه | مسیر | چه کسی | پارامتر |
+| :--- | :--- | :--- | :--- |
+| سایت عمومی | `/` | مشتریان | `scope=customer` |
+| پنل کارکنان | `/admin` | کارشناس و مدیر | `scope=staff` |
+
+هر درگاه شمارهٔ درگاه دیگر را با **۴۰۳** رد می‌کند (مشتری در `/admin` و کارمند در سایت عمومی).
+
+---
+
+## متغیرهای محیطی
+
+فایل `.env.example` مرجع کامل است. حداقل لازم برای اجرا:
+
+| متغیر | ضروری | توضیح |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | ✅ | رشتهٔ اتصال پستگرس. برای سرویس‌های ابری `?sslmode=require` بگذارید |
+| `APP_URL` | ✅ | نشانی عمومی سایت (برای callback پرداخت) |
+| `IPPANEL_API_KEY` | ⚠️ | کلید IPPanel؛ **یا** سه‌گانهٔ گیت‌وی زیر |
+| `OTP_GATEWAY_URL` + `OTP_GATEWAY_API_KEY` + `OTP_GATEWAY_API_SECRET` | ⚠️ | گیت‌وی مرکزی OTP/SMS (جایگزین IPPanel) |
+| `ZARINPAL_MERCHANT_ID` | ➖ | بدون آن، پرداخت غیرفعال می‌ماند (خراب نمی‌شود) |
+| `ALLOW_DEV_OTP` | ➖ | فقط توسعه؛ در پروداکشن بی‌اثر است |
+| `DATABASE_URL_FILE` | ➖ | جایگزین `DATABASE_URL` برای Docker secrets |
+
+> ⚠️ **اگر هیچ‌کدام از راه‌های ارسال پیامک تنظیم نشود، سایت پیام «کد ارسال شد» می‌دهد ولی
+> پیامکی نمی‌آید و هیچ‌کس نمی‌تواند وارد شود.** این تنها اشتباه رایج هنگام انتشار است.
+
+---
+
+## اسکریپت‌ها
+
+| دستور | کار |
+| :--- | :--- |
+| `npm run dev` | سرور توسعه (API + فرانت‌اند با HMR) |
+| `npm run dev:db` | پستگرس جاسازی‌شدهٔ محلی |
+| `npm run db:init` | ساخت جدول‌ها و داده‌های اولیه |
+| `npm run build` | بیلد تولید: `dist/` (فرانت) + `dist/server.cjs` (API) |
+| `npm start` | اجرای بیلد تولید |
+| `npm run lint` | بررسی تایپ‌ها (`tsc --noEmit`) |
+| `npm run db:push` | اعمال اسکیما با drizzle-kit |
+| `npm run db:studio` | مرور دیتابیس با drizzle-kit |
+
+---
+
+## استقرار
+
+| بستر | راهنما | نکته |
+| :--- | :--- | :--- |
+| Coolify (کانتینر، **پیشنهادی**) | [`COOLIFY_DEPLOYMENT.md`](./COOLIFY_DEPLOYMENT.md) | پروسهٔ دائمی؛ Pool اتصال بهینه، بدون cold start |
+| Vercel (سرورلس) | [`VERCEL_DEPLOYMENT.md`](./VERCEL_DEPLOYMENT.md) | برای سقف اتصال، رشتهٔ اتصال pooled بدهید |
+
+**چک‌لیست پیش از انتشار:** `DATABASE_URL` ست شده؟ · راه ارسال پیامک فعال است؟ ·
+`APP_URL` درست است؟ · `ALLOW_DEV_OTP` خاموش است؟ · `npm run lint` و `npm run build` سبز هستند؟
+
+---
+
+## امنیت
+
+- مدارک به‌صورت `bytea` در دیتابیس‌اند و فقط از `/api/v1/files/:id` با بررسی مالکیت یا نقش
+  کارشناس/مدیر قابل دریافت‌اند (بدون URL حدسی‌پذیر، بدون دسترسی مستقیم وب).
+- سشن‌ها سروری‌اند و در جدول `sessions` نگه داشته می‌شوند، پس خروج، توکن را فوراً باطل می‌کند.
+- وضعیت پرونده و مبلغ‌ها فقط روی سرور تعیین می‌شوند؛ ورودی کلاینت مرجع نیست.
+- داده‌های provider (کد پترن، شمارهٔ فرستنده، آدرس گیت‌وی) هرگز به مرورگر نمی‌روند.
+- `.env` و `.pgdata/` در `.gitignore` هستند؛ رازی در مخزن نیست.
+
+---
+
+## مستندات
+
+| فایل | محتوا |
+| :--- | :--- |
+| [`architecture_docs.md`](./architecture_docs.md) | معماری، ERD، ساختار API، تصمیمات و ریسک‌ها |
+| [`COOLIFY_DEPLOYMENT.md`](./COOLIFY_DEPLOYMENT.md) | استقرار کانتینری + گیت‌وی پیامک |
+| [`VERCEL_DEPLOYMENT.md`](./VERCEL_DEPLOYMENT.md) | استقرار سرورلس + Neon |

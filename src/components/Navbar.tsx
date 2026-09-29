@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ShieldAlert, Bell, LogIn, UserCheck, LogOut, ChevronDown, User as UserIcon, UserPlus, LayoutDashboard, Sparkles, Wallet, BookOpen } from 'lucide-react';
 import { User, UserRole } from '../types.js';
-import { formatPrice } from '../utils/jalali.js';
+import { formatPrice, formatNumber } from '../utils/jalali.js';
 
 interface NavbarProps {
   currentUser: User | null;
@@ -57,9 +57,9 @@ export default function Navbar({
         <div className="flex items-center gap-6 sm:gap-10">
           <div
             onClick={onNavigateHome}
-            className="flex items-center gap-3 cursor-pointer group select-none"
+            className="flex items-center gap-3 cursor-pointer group select-none shrink-0"
           >
-            <div className="relative">
+            <div className="relative shrink-0">
               <div className="absolute -inset-1 rounded-xl bg-purple-600/30 blur-sm group-hover:bg-purple-600/50 transition-all duration-300"></div>
               <div className="relative w-11 h-11 rounded-2xl bg-gradient-to-br from-purple-700 via-[#9c27b0] to-purple-900 flex items-center justify-center text-white font-black text-xl shadow-md border border-purple-300/30 group-hover:scale-105 transition-transform duration-300">
                 <span className="font-serif">آ</span>
@@ -67,10 +67,12 @@ export default function Navbar({
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight leading-none">امیران</h1>
+                <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight leading-none whitespace-nowrap">امیران</h1>
                 <span className="inline-flex h-2.5 w-2.5 rounded-full bg-[#9c27b0] animate-pulse"></span>
               </div>
-              <p className="text-xs font-bold text-slate-500 mt-1">سامانه جامع خدمات اداری و ثبتی</p>
+              {/* Hidden on small screens: the slogan would otherwise wrap into a
+                  five-line column and squeeze the navbar controls. */}
+              <p className="hidden sm:block text-xs font-bold text-slate-500 mt-1 whitespace-nowrap">سامانه جامع خدمات اداری و ثبتی</p>
             </div>
           </div>
 
@@ -108,7 +110,7 @@ export default function Navbar({
         </div>
 
         {/* Left Side: Auth, Switcher, Alerts, Wallet */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           
           {/* Quick Mobile Catalog Button */}
           <button
@@ -121,7 +123,8 @@ export default function Navbar({
             title="مشاهده کاتالوگ همه خدمات"
           >
             <BookOpen className="w-3.5 h-3.5" />
-            <span>کاتالوگ خدمات</span>
+            {/* Icon-only on phones so the dashboard/logout buttons stay on screen */}
+            <span className="hidden sm:inline">کاتالوگ خدمات</span>
           </button>
           
           {/* DEMO ROLE SWITCHER — removed for production. Access control is
@@ -133,7 +136,7 @@ export default function Navbar({
               className="px-3 py-1.5 sm:py-2 bg-gradient-to-r from-amber-500/10 to-amber-500/20 hover:from-amber-500/20 hover:to-amber-500/30 border border-amber-300 text-amber-900 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer shadow-xs"
               title="مشاهده موجودی و شارژ کیف پول"
             >
-              <div className="w-5 h-5 rounded-md bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <div className="hidden sm:flex w-5 h-5 rounded-md bg-amber-500 text-white items-center justify-center shrink-0 shadow-xs">
                 <Wallet className="w-3.5 h-3.5" />
               </div>
               <div className="flex items-center gap-1">
@@ -163,7 +166,7 @@ export default function Navbar({
                 <div className="absolute left-0 mt-2 w-80 bg-white border border-purple-100 rounded-2xl shadow-2xl p-4 z-50 text-right text-xs space-y-3 animate-fade-in">
                   <div className="flex justify-between items-center pb-2 border-b border-purple-50">
                     <span className="font-black text-sm text-slate-800">صندوق اعلان‌ها و رویدادها</span>
-                    <span className="text-xs text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md font-bold">{notifications.length} پیام</span>
+                    <span className="text-xs text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md font-bold">{formatNumber(notifications.length)} پیام</span>
                   </div>
                   
                   <div className="max-h-72 overflow-y-auto space-y-2.5 divide-y divide-slate-50">
@@ -192,8 +195,10 @@ export default function Navbar({
                 onClick={onNavigateDashboard}
                 className="px-3.5 py-2 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-purple-900/15 transition-all flex items-center gap-1.5 cursor-pointer"
               >
-                <LayoutDashboard className="w-4 h-4" />
-                <span>
+                <LayoutDashboard className="w-4 h-4 shrink-0" />
+                {/* Full role label on wide screens, short label on phones where
+                    the row would otherwise overflow. */}
+                <span className="hidden sm:inline">
                   {currentUser.role === 'admin' 
                     ? 'پنل مدیریت' 
                     : currentUser.role === 'operator' 
@@ -201,6 +206,7 @@ export default function Navbar({
                     : 'پنل کاربری'
                   }
                 </span>
+                <span className="sm:hidden">پنل</span>
               </button>
 
               {/* Profile Avatar Name info */}

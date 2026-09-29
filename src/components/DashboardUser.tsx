@@ -10,7 +10,7 @@ import {
   Sparkle, AlertCircle, RefreshCw, Wallet, ArrowUpRight, ArrowDownLeft, Shield, 
   HelpCircle, Receipt, Check, Search, X, Ban, Star, Award, ThumbsUp
 } from 'lucide-react';
-import { formatPrice } from '../utils/jalali.js';
+import { formatPrice, formatNumber } from '../utils/jalali.js';
 
 interface DashboardUserProps {
   currentUser: User;
@@ -349,7 +349,7 @@ export default function DashboardUser({
                 <span>احراز هویت شده</span>
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1 font-medium">سامانه ملی خدمات اداری و ثبتی امیران • شماره اشتراک: AM-{currentUser.id}</p>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1 font-medium">سامانه ملی خدمات اداری و ثبتی امیران • شماره همراه: {formatNumber(currentUser.phoneNumber)}</p>
           </div>
         </div>
         
@@ -415,8 +415,7 @@ export default function DashboardUser({
                 {item.count !== undefined && item.count > 0 ? (
                   <span className={`px-2 py-0.5 rounded-full text-xs font-black 
                     ${isCurrent ? 'bg-purple-800 text-white' : 'bg-slate-100 text-slate-700'}
-                  `}>
-                    {item.count}
+                  `}>                        {formatNumber(item.count)}
                   </span>
                 ) : item.highlight ? (
                   <span className={`text-[11px] font-black px-2 py-0.5 rounded-md ${isCurrent ? 'bg-purple-800 text-white' : 'bg-amber-200 text-amber-900'}`}>
@@ -923,7 +922,7 @@ export default function DashboardUser({
                       </div>
                       <div>
                         <span className="text-xs font-bold text-slate-500 block">کل پرونده‌ها</span>
-                        <p className="text-lg font-black text-slate-900 mt-0.5">{userRequests.length} پرونده</p>
+                        <p className="text-lg font-black text-slate-900 mt-0.5">{formatNumber(userRequests.length)} پرونده</p>
                       </div>
                     </div>
 
@@ -933,7 +932,7 @@ export default function DashboardUser({
                       </div>
                       <div>
                         <span className="text-xs font-bold text-slate-500 block">در حال انجام</span>
-                        <p className="text-lg font-black text-slate-900 mt-0.5">{activeRequests.length} مورد</p>
+                        <p className="text-lg font-black text-slate-900 mt-0.5">{formatNumber(activeRequests.length)} مورد</p>
                       </div>
                     </div>
 
@@ -943,7 +942,7 @@ export default function DashboardUser({
                       </div>
                       <div>
                         <span className="text-xs font-bold text-slate-500 block">تکمیل شده</span>
-                        <p className="text-lg font-black text-slate-900 mt-0.5">{completedRequests.length} پرونده</p>
+                        <p className="text-lg font-black text-slate-900 mt-0.5">{formatNumber(completedRequests.length)} پرونده</p>
                       </div>
                     </div>
 
@@ -1150,10 +1149,10 @@ export default function DashboardUser({
                           }`}
                         >
                           <span>{tab.label}</span>
-                          <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-mono ${
+                          <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${
                             caseStatusFilter === tab.id ? 'bg-purple-800 text-white' : 'bg-slate-100 text-slate-600'
                           }`}>
-                            {tab.count}
+                            {formatNumber(tab.count)}
                           </span>
                         </button>
                       ))}
@@ -1261,7 +1260,7 @@ export default function DashboardUser({
 
                                 {req.messages.length > 0 && (
                                   <span className="px-2.5 py-1 rounded-full bg-purple-100 text-purple-900 text-xs font-black">
-                                    {req.messages.length} پیام
+                                    {formatNumber(req.messages.length)} پیام
                                   </span>
                                 )}
                               </div>

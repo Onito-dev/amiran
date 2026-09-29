@@ -115,6 +115,20 @@ export interface ServiceRequest {
   updated_at: string;
 }
 
+/** Guest-facing case status returned by GET /api/v1/track/:code.
+ *  Deliberately minimal: the applicant name is masked server-side and no
+ *  documents, form data or chat messages are included. */
+export interface PublicTracking {
+  trackingCode: string;
+  serviceTitle: string;
+  customerName: string;
+  status: ServiceRequest['status'];
+  submittedAt: string;
+  updatedAt: string;
+  timeline: { phase: string; done: boolean; timestamp: string }[];
+  notes: string;
+}
+
 export interface Notification {
   id: string;
   title: string;

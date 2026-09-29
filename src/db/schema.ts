@@ -10,7 +10,7 @@ export const bytea = customType<{ data: Buffer; driverData: Buffer }>({
 // 1. Users Table
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
-  uid: text('uid').notNull().unique(), // Firebase Auth UID
+  uid: text('uid').notNull().unique(), // internal id used as the cross-table reference
   phoneNumber: text('phone_number').notNull(),
   email: text('email'),
   firstName: text('first_name').notNull(),

@@ -18,10 +18,23 @@ export default function ServiceCard({ service, onClick }: ServiceCardProps) {
 
   const docCount = Array.isArray(service.requiredDocuments) ? service.requiredDocuments.length : 0;
 
+  // The card is clickable, so it must also be reachable and activatable by
+  // keyboard: Enter/Space behave exactly like a click.
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      onClick();
+    }
+  };
+
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={`مشاهده و ثبت درخواست خدمت ${service.title}`}
       onClick={onClick}
-      className="group relative bg-white rounded-3xl border border-slate-200/90 hover:border-purple-300/90 p-6 cursor-pointer flex flex-col justify-between min-h-[260px] rtl-dir text-right transition-all duration-300 hover:shadow-xl hover:shadow-purple-900/8 hover:-translate-y-1.5 select-none"
+      onKeyDown={handleKeyDown}
+      className="group relative bg-white rounded-3xl border border-slate-200/90 hover:border-purple-300/90 p-6 cursor-pointer flex flex-col justify-between min-h-[260px] rtl-dir text-right transition-all duration-300 hover:shadow-xl hover:shadow-purple-900/8 hover:-translate-y-1.5 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9c27b0] focus-visible:ring-offset-2"
     >
       {/* Top Ambient Highlight on hover */}
       <div className="absolute top-0 right-8 left-8 h-1 bg-gradient-to-r from-transparent via-[#9c27b0]/0 to-transparent group-hover:via-[#9c27b0]/70 rounded-t-3xl transition-all duration-500"></div>
