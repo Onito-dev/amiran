@@ -1,4 +1,4 @@
-# امیران — سامانهٔ خدمات اداری و ثبتی آنلاین
+# امیرانت — سامانهٔ خدمات اداری و ثبتی آنلاین
 
 پلتفرم برون‌سپاری خدمات اداری، ثبتی و دولتی: ثبت و پیگیری آنلاین پرونده، بارگذاری مدارک،
 پرداخت، گفتگوی کاربر با کارشناس و دریافت سند نهایی — با کد رهگیری و کارتابل اختصاصی.
@@ -25,10 +25,10 @@ npm install
 npm run dev:db          # اگر پورت 5432 اشغال است: PGPORT=5433 npm run dev:db
 
 # ۲) ساخت جدول‌ها و داده‌های اولیه
-DATABASE_URL="postgres://postgres:postgres@localhost:5432/amiran" npm run db:init
+DATABASE_URL="postgres://postgres:postgres@localhost:5432/amirant" npm run db:init
 
 # ۳) اجرای سرور توسعه (API + فرانت‌اند با HMR روی یک پورت)
-DATABASE_URL="postgres://postgres:postgres@localhost:5432/amiran" npm run dev
+DATABASE_URL="postgres://postgres:postgres@localhost:5432/amirant" npm run dev
 ```
 
 سپس `http://localhost:3000`.

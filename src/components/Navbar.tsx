@@ -67,7 +67,7 @@ export default function Navbar({
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight leading-none whitespace-nowrap">امیران</h1>
+                <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight leading-none whitespace-nowrap">امیرانت</h1>
                 <span className="inline-flex h-2.5 w-2.5 rounded-full bg-[#9c27b0] animate-pulse"></span>
               </div>
               {/* Hidden on small screens: the slogan would otherwise wrap into a

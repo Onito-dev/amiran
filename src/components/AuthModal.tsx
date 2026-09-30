@@ -200,7 +200,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
             </div>
             <div>
               <h3 className="text-xs font-black">احراز هویت پیامکی هوشمند</h3>
-              <p className="text-[10px] text-purple-200">ورود متقاضیان خدمات — وب‌سرویس پیامک رسمی امیران</p>
+              <p className="text-[10px] text-purple-200">ورود متقاضیان خدمات — وب‌سرویس پیامک رسمی امیرانت</p>
             </div>
           </div>
           <button
@@ -218,7 +218,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
           <div className="text-center space-y-1.5">
             <h2 className="text-lg font-black text-slate-900">
               {step === 'phone'
-                ? isRegister ? 'ثبت‌نام در پیشخوان امیران' : 'ورود با رمز یکبار مصرف'
+                ? isRegister ? 'ثبت‌نام در پیشخوان امیرانت' : 'ورود با رمز یکبار مصرف'
                 : 'تایید شماره تلفن همراه'}
             </h2>
             <p className="text-xs text-slate-500 font-medium">
@@ -323,7 +323,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
               <div className="bg-purple-50/70 border border-purple-200/70 rounded-xl p-3 text-[11px] text-purple-900 flex items-start gap-2">
                 <MessageSquare className="w-3.5 h-3.5 text-[#9c27b0] shrink-0 mt-0.5" />
                 <span className="leading-relaxed">
-                  کد تایید یکبارمصرف از طریق سامانهٔ پیامک رسمی امیران برای شماره شما ارسال می‌شود و
+                  کد تایید یکبارمصرف از طریق سامانهٔ پیامک رسمی امیرانت برای شماره شما ارسال می‌شود و
                   اعتبار آن ۲ دقیقه است.
                 </span>
               </div>

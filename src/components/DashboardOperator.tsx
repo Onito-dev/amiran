@@ -215,7 +215,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                 </span>
               </div>
               <p className="text-xs text-purple-200/80 mt-1">
-                میز کار پیگیری امور اداری، راستی‌آزمایی مدارک هویتی، و صدور اسناد نهایی پیشخوان امیران
+                میز کار پیگیری امور اداری، راستی‌آزمایی مدارک هویتی، و صدور اسناد نهایی پیشخوان امیرانت
               </p>
             </div>
           </div>

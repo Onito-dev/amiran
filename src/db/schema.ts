@@ -18,6 +18,9 @@ export const users = pgTable('users', {
   role: text('role').notNull(), // 'customer' | 'operator' | 'admin'
   dateJoined: text('date_joined').notNull(),
   walletBalance: integer('wallet_balance').default(0).notNull(),
+  nationalId: text('national_id'), // filled by the user later from the profile tab
+  address: text('address'),
+  postalCode: text('postal_code'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 

@@ -826,7 +826,7 @@ app.post("/api/v1/auth/verify-otp", rateLimiter(25, 60000), async (req, res) => 
         phoneNumber,
         email: email ? sanitizeInput(email) : null,
         firstName: firstName ? sanitizeInput(firstName) : "کاربر",
-        lastName: lastName ? sanitizeInput(lastName) : "امیران",
+        lastName: lastName ? sanitizeInput(lastName) : "امیرانت",
         role: "customer" as const,
         dateJoined: new Date().toLocaleDateString("fa-IR"),
         walletBalance: 0,
@@ -862,6 +862,9 @@ app.post("/api/v1/auth/verify-otp", rateLimiter(25, 60000), async (req, res) => 
         role: user.role,
         dateJoined: user.dateJoined,
         walletBalance: user.walletBalance || 0,
+        nationalId: user.nationalId || "",
+        address: user.address || "",
+        postalCode: user.postalCode || "",
       },
       token: {
         accessToken: sessionToken,
@@ -891,6 +894,9 @@ app.get("/api/v1/auth/me", authenticate, async (req, res) => {
       role: u.role,
       dateJoined: u.dateJoined,
       walletBalance: u.walletBalance || 0,
+      nationalId: u.nationalId || "",
+      address: u.address || "",
+      postalCode: u.postalCode || "",
     },
   });
 });
@@ -951,6 +957,9 @@ app.post("/api/v1/auth/register", rateLimiter(10, 60000), async (req, res) => {
         role: user.role,
         dateJoined: user.dateJoined,
         walletBalance: 0,
+        nationalId: user.nationalId || "",
+        address: user.address || "",
+        postalCode: user.postalCode || "",
       },
       token: null,
     });
@@ -1474,7 +1483,7 @@ app.post("/api/v1/payment/zarinpal/request", authenticate, async (req, res) => {
   }
   const allowSimulation = !PAYMENTS_CONFIGURED;
 
-  const desc = description || (type === "wallet" ? "افزایش اعتبار کیف پول الکترونیکی - پیشخوان امیران" : `پرداخت هزینه پرونده اداری - پیشخوان امیران`);
+  const desc = description || (type === "wallet" ? "افزایش اعتبار کیف پول الکترونیکی - پیشخوان امیرانت" : `پرداخت هزینه پرونده اداری - پیشخوان امیرانت`);
   const effectiveCallback = callbackUrl || `${req.protocol}://${req.get("host")}/api/v1/payment/zarinpal/callback?type=${type || "request"}&targetId=${targetId || ""}&userId=${me.uid}`;
 
   let authority = "";
@@ -2120,7 +2129,7 @@ app.patch("/api/v1/requests/:id/status", authenticate, async (req, res) => {
       const docType = resultFile.documentType || "گواهی و سند رسمی";
       const finalDocItem = {
         id: "doc-res-" + Math.random().toString(36).substring(2, 7),
-        name: resultFile.name || "نتیجه_نهایی_امیران.pdf",
+        name: resultFile.name || "نتیجه_نهایی_امیرانت.pdf",
         url: resultFile.url,
         fileType: resultFile.fileType || "application/pdf",
         size: resultFile.size || "1.8 MB",
@@ -2149,7 +2158,7 @@ app.patch("/api/v1/requests/:id/status", authenticate, async (req, res) => {
         {
           id: "msg-" + Math.random().toString(36).substring(2, 11),
           senderId: operatorId || "user-op",
-          senderName: "علیرضا محسنی (کارشناس ارشد امیران)",
+          senderName: "علیرضا محسنی (کارشناس ارشد امیرانت)",
           senderRole: "operator" as const,
           content: messageText,
           created_at: timestamp,
@@ -2368,6 +2377,9 @@ app.get("/api/v1/users/:uid", authenticate, async (req, res) => {
         role: user.role,
         dateJoined: user.dateJoined,
         walletBalance: user.walletBalance || 0,
+        nationalId: user.nationalId || "",
+        address: user.address || "",
+        postalCode: user.postalCode || "",
       }
     });
   } catch (err) {
@@ -2378,7 +2390,7 @@ app.get("/api/v1/users/:uid", authenticate, async (req, res) => {
 
 app.patch("/api/v1/users/:uid", authenticate, async (req, res) => {
   const { uid } = req.params;
-  const { firstName, lastName, email, phoneNumber } = req.body;
+  const { firstName, lastName, email, phoneNumber, nationalId, address, postalCode } = req.body;
   const me = (req as any).authUser;
   const isStaff = me.role === "admin" || me.role === "operator";
   if (uid !== me.uid && !isStaff) {
@@ -2396,6 +2408,11 @@ app.patch("/api/v1/users/:uid", authenticate, async (req, res) => {
     if (lastName) updateFields.lastName = lastName;
     if (email !== undefined) updateFields.email = email;
     if (phoneNumber) updateFields.phoneNumber = phoneNumber;
+    // Identity details are optional and saved when the user fills them in
+    // later from the profile tab; empty values are never fabricated.
+    if (nationalId !== undefined) updateFields.nationalId = sanitizeInput(String(nationalId)).slice(0, 20);
+    if (address !== undefined) updateFields.address = sanitizeInput(String(address)).slice(0, 500);
+    if (postalCode !== undefined) updateFields.postalCode = sanitizeInput(String(postalCode)).slice(0, 20);
 
     await db.update(users).set(updateFields).where(eq(users.uid, uid));
     const updated = await db.select().from(users).where(eq(users.uid, uid));
@@ -2412,6 +2429,9 @@ app.patch("/api/v1/users/:uid", authenticate, async (req, res) => {
         role: u.role,
         dateJoined: u.dateJoined,
         walletBalance: u.walletBalance || 0,
+        nationalId: u.nationalId || "",
+        address: u.address || "",
+        postalCode: u.postalCode || "",
       }
     });
   } catch (err) {

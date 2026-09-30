@@ -67,6 +67,9 @@ export async function ensureTablesExist() {
       role TEXT NOT NULL,
       date_joined TEXT NOT NULL,
       wallet_balance INTEGER DEFAULT 0 NOT NULL,
+      national_id TEXT,
+      address TEXT,
+      postal_code TEXT,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `);
@@ -74,6 +77,18 @@ export async function ensureTablesExist() {
   // Ensure wallet_balance column exists if table already created
   await db.execute(sql`
     ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_balance INTEGER DEFAULT 0 NOT NULL;
+  `);
+
+  // Identity details the user fills in later from the profile tab (nullable:
+  // a fresh account starts with these empty)
+  await db.execute(sql`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS national_id TEXT;
+  `);
+  await db.execute(sql`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT;
+  `);
+  await db.execute(sql`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS postal_code TEXT;
   `);
 
   await db.execute(sql`

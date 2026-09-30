@@ -92,7 +92,7 @@ export default function PaymentGateway({
             type,
             targetId: requestId || trackingCode,
             mobile: userPhone,
-            description: `پرداخت بابت ${serviceTitle} - پیشخوان امیران`,
+            description: `پرداخت بابت ${serviceTitle} - پیشخوان امیرانت`,
           }),
         });
         const data = await res.json();
@@ -315,7 +315,7 @@ export default function PaymentGateway({
 
             <div className="flex justify-between items-center text-slate-600 pb-2 border-b border-slate-200/60">
               <span className="font-bold">پذیرنده اینترنتی:</span>
-              <span className="font-black text-slate-800">پیشخوان خدمات الکترونیک امیران</span>
+              <span className="font-black text-slate-800">پیشخوان خدمات الکترونیک امیرانت</span>
             </div>
 
             <div className="flex justify-between items-center text-slate-600 pb-2 border-b border-slate-200/60">
@@ -397,7 +397,7 @@ export default function PaymentGateway({
             <div className="space-y-3.5 text-xs text-slate-300">
               <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
                 <span className="text-slate-400 text-[11px] block">نام پذیرنده قانونی:</span>
-                <span className="text-sm font-black text-amber-200 mt-0.5 block">پیشخوان خدمات الکترونیک امیران</span>
+                <span className="text-sm font-black text-amber-200 mt-0.5 block">پیشخوان خدمات الکترونیک امیرانت</span>
               </div>
 
               <div>

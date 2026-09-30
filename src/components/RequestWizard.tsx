@@ -460,7 +460,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
 
             <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100 max-w-sm mx-auto text-right text-xs space-y-3">
               <div className="flex justify-between">
-                <span className="text-gray-400">کد رهگیری امیران:</span>
+                <span className="text-gray-400">کد رهگیری امیرانت:</span>
                 <span className="font-mono font-bold text-[#9c27b0] text-sm">{createdRequest.trackingCode}</span>
               </div>
               <div className="flex justify-between">

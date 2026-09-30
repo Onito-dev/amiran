@@ -3,7 +3,7 @@
     {
       "id": "usr_admin_1",
       "phoneNumber": "09121111111",
-      "email": "admin@amiran.ir",
+      "email": "admin@amirant.ir",
       "firstName": "مدیر",
       "lastName": "سیستم",
       "role": "admin",
@@ -12,7 +12,7 @@
     {
       "id": "usr_operator_1",
       "phoneNumber": "09122222222",
-      "email": "operator@amiran.ir",
+      "email": "operator@amirant.ir",
       "firstName": "کارشناس",
       "lastName": "پشتیبانی",
       "role": "operator",

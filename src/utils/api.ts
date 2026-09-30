@@ -1,4 +1,4 @@
-const TOKEN_KEY = 'amiran_token';
+const TOKEN_KEY = 'amirant_token';
 
 export function getToken(): string | null {
   try {

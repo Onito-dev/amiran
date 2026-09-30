@@ -144,7 +144,7 @@ export default function ServiceCatalogPage({
           <div className="max-w-3xl space-y-3">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/20 border border-purple-400/30 text-purple-200 text-xs font-bold backdrop-blur-md">
               <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>پیشخوان خدمات الکترونیک امیران</span>
+              <span>پیشخوان خدمات الکترونیک امیرانت</span>
             </div>
             
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white leading-tight">
@@ -522,14 +522,14 @@ export default function ServiceCatalogPage({
               خدمت اداری مدنظرتان در لیست بالا قرار ندارد؟
             </h4>
             <p className="text-xs text-slate-500 max-w-xl leading-relaxed">
-              کارشناسان حقوقی و ثبتی پیشخوان امیران آماده پیگیری انواع درخواست‌ها و پرونده‌های ویژه اداری شما هستند. با پشتیبانی آنلاین تماس بگیرید.
+              کارشناسان حقوقی و ثبتی پیشخوان امیرانت آماده پیگیری انواع درخواست‌ها و پرونده‌های ویژه اداری شما هستند. با پشتیبانی آنلاین تماس بگیرید.
             </p>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
             <button
               type="button"
-              onClick={() => alert("کارشناسان امیران در روزهای کاری از ساعت ۸ الی ۱۸ پاسخگوی شما هستند. تلفن پشتیبانی: ۰۲۱-۸۸۹۹۰۰۱۱")}
+              onClick={() => alert("کارشناسان امیرانت در روزهای کاری از ساعت ۸ الی ۱۸ پاسخگوی شما هستند. تلفن پشتیبانی: ۰۲۱-۸۸۹۹۰۰۱۱")}
               className="px-5 py-3 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 rounded-2xl text-xs font-black transition-all cursor-pointer text-center"
             >
               تماس با واحد پشتیبانی

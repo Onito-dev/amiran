@@ -1,6 +1,6 @@
 {
-  "name": "امیران - سامانه ملی خدمات اداری",
-  "description": "سامانه یکپارچه و ملی خدمات اداری و ثبتی امیران",
+  "name": "امیرانت - سامانه ملی خدمات اداری",
+  "description": "سامانه یکپارچه و ملی خدمات اداری و ثبتی امیرانت",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

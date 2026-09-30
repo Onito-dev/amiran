@@ -64,7 +64,7 @@ export default function StaffPortal({
             </div>
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-black text-white leading-none truncate">
-                پنل مدیریت پیشخوان امیران
+                پنل مدیریت پیشخوان امیرانت
               </h1>
               <p className="text-[10px] sm:text-[11px] text-slate-400 font-medium mt-1 truncate">
                 دسترسی محدود به مدیر کل و کارشناسان مجاز
@@ -182,7 +182,7 @@ export default function StaffPortal({
 
       <footer className="bg-slate-950 border-t border-slate-800 py-4 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] text-slate-500">
-          <span>© {new Intl.DateTimeFormat('fa-IR', { year: 'numeric' }).format(new Date())} پنل مدیریت پیشخوان امیران — دسترسی ثبت و پایش می‌شود.</span>
+          <span>© {new Intl.DateTimeFormat('fa-IR', { year: 'numeric' }).format(new Date())} پنل مدیریت پیشخوان امیرانت — دسترسی ثبت و پایش می‌شود.</span>
           <span className="font-mono">/admin · staff area</span>
         </div>
       </footer>

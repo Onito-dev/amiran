@@ -60,7 +60,7 @@ export default function FileUploader({ label, requiredDocName, onFileUploaded, a
 
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/v1/uploads');
-    const token = localStorage.getItem('amiran_token');
+    const token = localStorage.getItem('amirant_token');
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 
     xhr.upload.onprogress = (e) => {

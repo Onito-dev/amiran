@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Amiran — production container (Coolify-compatible)
+# Amirant — production container (Coolify-compatible)
 # Build: npm run build  → dist/ (frontend) + dist/server.cjs (API server)
 # Run:   node dist/server.cjs  (listens on $PORT, default 3000)
 

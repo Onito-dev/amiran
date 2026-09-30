@@ -1,5 +1,5 @@
 /**
- * Lightweight formatting utilities for Amiran Persian UI
+ * Lightweight formatting utilities for Amirant Persian UI
  */
 
 export function formatPrice(toman: number): string {

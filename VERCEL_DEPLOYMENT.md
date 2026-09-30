@@ -6,7 +6,7 @@
 
 ## ۱. ساخت دیتابیس در Neon
 1. وارد سایت [Neon.tech](https://neon.tech) شوید و ثبت‌نام / ورود کنید.
-2. یک پروژه جدید به نام دلخواه (مثلاً `amiran-office`) ایجاد کنید.
+2. یک پروژه جدید به نام دلخواه (مثلاً `amirant-office`) ایجاد کنید.
 3. رشته اتصال (**Connection String**) دیتابیس خود را کپی کنید. فرمت آن به شکل زیر است:
    ```env
    postgres://username:password@ep-xyz.neon.tech/neondb?sslmode=require

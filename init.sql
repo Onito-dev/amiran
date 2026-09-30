@@ -1,6 +1,6 @@
 -- ============================================================
 -- اسکریپت کامل ساخت جداول و درج داده‌های اولیه دیتابیس (PostgreSQL / Neon)
--- پروژه: دفتر خدمات الکترونیک امیران
+-- پروژه: دفتر خدمات الکترونیک امیرانت
 -- ============================================================
 
 -- ۱. ساخت جدول کاربران (users)
@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS users (
   last_name TEXT NOT NULL,
   role TEXT NOT NULL, -- 'customer' | 'operator' | 'admin'
   date_joined TEXT NOT NULL,
+  national_id TEXT,
+  address TEXT,
+  postal_code TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -69,8 +72,8 @@ CREATE TABLE IF NOT EXISTS notifications (
 -- درج کاربران اولیه (admin و operator — مشتریان با ثبت‌نام ساخته می‌شوند)
 INSERT INTO users (uid, phone_number, email, first_name, last_name, role, date_joined)
 VALUES 
-  ('usr_admin_1', '09121111111', 'admin@amiran.ir', 'مدیر', 'سیستم', 'admin', '۱۴۰۲/۰۱/۰۱'),
-  ('usr_operator_1', '09122222222', 'operator@amiran.ir', 'کارشناس', 'پشتیبانی', 'operator', '۱۴۰۲/۰۲/۱۵')
+  ('usr_admin_1', '09121111111', 'admin@amirant.ir', 'مدیر', 'سیستم', 'admin', '۱۴۰۲/۰۱/۰۱'),
+  ('usr_operator_1', '09122222222', 'operator@amirant.ir', 'کارشناس', 'پشتیبانی', 'operator', '۱۴۰۲/۰۲/۱۵')
 ON CONFLICT (uid) DO NOTHING;
 
 -- درج خدمات نمونه (با ارقام لاتین؛ form_schema هماهنگ با src/db.json)

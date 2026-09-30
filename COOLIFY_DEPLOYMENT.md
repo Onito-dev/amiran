@@ -74,7 +74,7 @@ Database initialization complete.
 `node dist/server.cjs --db-init` را بزنید، یا در قسمت Deploy Hook / Start Command موقتاً از آن استفاده کنید.
 
 نکته: در محیط لوکال می‌توانید دیتابیس تست را با `npm run dev:db` بالا بیاورید. اگر پورت 5432
-اشغال است: `PGPORT=5433 npm run dev:db` و سپس `DATABASE_URL=postgres://postgres:postgres@localhost:5433/amiran npm run db:init`.
+اشغال است: `PGPORT=5433 npm run dev:db` و سپس `DATABASE_URL=postgres://postgres:postgres@localhost:5433/amirant npm run db:init`.
 
 ## ارسال پیامک از طریق سامانهٔ مرکزی OTP/SMS Gateway
 
@@ -85,8 +85,8 @@ Database initialization complete.
 
 ### فعال‌سازی
 
-در پنل ادمین گیت‌وی یک Application برای امیران بسازید و `X-API-Key` / `X-API-Secret` را بردارید،
-سپس این سه متغیر را در Environment Variables اپ امیران در Coolify ست کنید:
+در پنل ادمین گیت‌وی یک Application برای امیرانت بسازید و `X-API-Key` / `X-API-Secret` را بردارید،
+سپس این سه متغیر را در Environment Variables اپ امیرانت در Coolify ست کنید:
 
 ```
 OTP_GATEWAY_URL=https://<gateway-domain>        # یا http://<gateway-service>:3000 در شبکهٔ داخلی
@@ -110,13 +110,13 @@ OTP_GATEWAY_API_SECRET=...                      # فقط موقع ساختن ا�
     `trustProxy` آن در production فعال است و این هدر معتبر خواهد بود.
   - سقف‌های گیت‌وی را می‌توانید در `.env` خود گیت‌وی تنظیم کنید:
     `RATE_LIMIT_IP_PER_MINUTE`، `RATE_LIMIT_APP_PER_MINUTE`، `RATE_LIMIT_PHONE_PER_10_MINUTES`،
-    `OTP_RESEND_COOLDOWN_SECONDS` (یا در پنل ادمین گیت‌وی برای اپلیکیشن amiran).
+    `OTP_RESEND_COOLDOWN_SECONDS` (یا در پنل ادمین گیت‌وی برای اپلیکیشن amirant).
 - **خطای «ظرفیت ارسال پیامک سامانه ... به پایان رسیده» (HTTP 503)?** این `QUOTA_EXCEEDED` از گیت‌وی است،
   نه محدودیت کاربر. علت‌های رایج:
   - **قیمت پیک سرویس‌دهنده در پنل ادمین گیت‌وی اشتباه ثبت شده** (مثلاً قیمت به تومان به‌جای دلار —
     `costPerSms: 260` یعنی هر پیامک ۲۶۰ دلار حساب می‌شود و سقف هزینهٔ روزانهٔ ۵۰ دلاری را با اولین
     پیامک پر می‌کند). در پنل ادمین گیت‌وی، قیمت سرویس‌دهنده را بر حسب **دلار** اصلاح کنید.
-  - سقف‌های واقعی (تعداد/هزینهٔ روزانه و ماهانه) در پنل ادمین گیت‌وی، بخش Quotas اپلیکیشن amiranet
+  - سقف‌های واقعی (تعداد/هزینهٔ روزانه و ماهانه) در پنل ادمین گیت‌وی، بخش Quotas اپلیکیشن amirantt
     قابل تنظیم است.
 - **برندینگ صفحهٔ ورود** بر اساس `/api/v1/auth/config` خودکار بین «سامانهٔ پیامک مرکزی» و «IPPanel»
   سوییچ می‌کند؛ اگر هنوز متن IPPanel می‌بینید، کش مرورگر را خالی کنید (Ctrl+F5).

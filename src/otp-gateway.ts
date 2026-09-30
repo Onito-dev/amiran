@@ -7,7 +7,7 @@
  *
  * Required environment variables (all three must be set to enable):
  *   OTP_GATEWAY_URL       e.g. https://otp-gateway.example.com
- *   OTP_GATEWAY_API_KEY   X-API-Key of the amiran application in the gateway
+ *   OTP_GATEWAY_API_KEY   X-API-Key of the amirant application in the gateway
  *   OTP_GATEWAY_API_SECRET X-API-Secret (only shown once at app creation)
  *
  * Without them the legacy in-app IPPanel pattern flow is used unchanged.
@@ -122,7 +122,7 @@ export async function gatewayRequestOtp(e164: string, clientIp?: string): Promis
       "/api/v1/otp/request",
       { phone: e164, purpose: OTP_GATEWAY_PURPOSE },
       // Forward the real end-user IP so the gateway's per-IP limit applies to
-      // each visitor individually instead of aggregating all of amiran's
+      // each visitor individually instead of aggregating all of amirant's
       // traffic under the server's own container IP.
       clientIp ? { "x-forwarded-for": clientIp } : undefined,
     );

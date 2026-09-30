@@ -200,7 +200,7 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
             <div className="sleek-card p-6 sm:p-8 space-y-6">
               <div className="flex justify-between items-center pb-4 border-b border-slate-100">
                 <h2 className="text-base font-bold text-slate-900">
-                  {editingServiceId ? 'ویرایش اطلاعات خدمت اداری' : 'افزودن خدمت جدید به امیران'}
+                  {editingServiceId ? 'ویرایش اطلاعات خدمت اداری' : 'افزودن خدمت جدید به امیرانت'}
                 </h2>
                 <button
                   onClick={() => setShowServiceForm(false)}
@@ -469,7 +469,7 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
               <div className="flex justify-between items-center pb-4 border-b border-slate-100">
                 <div>
                   <h3 className="text-xs font-bold text-slate-800">مدیریت مستقیم خدمات و الگوهای فرم</h3>
-                  <p className="text-[11px] text-slate-400 mt-1">تغییر تعرفه قیمتی، افزودن مدارک اجباری و ویرایش فیلدهای فرم الکترونیکی کاتالوگ امیران.</p>
+                  <p className="text-[11px] text-slate-400 mt-1">تغییر تعرفه قیمتی، افزودن مدارک اجباری و ویرایش فیلدهای فرم الکترونیکی کاتالوگ امیرانت.</p>
                 </div>
                 <button
                   onClick={handleOpenAdd}

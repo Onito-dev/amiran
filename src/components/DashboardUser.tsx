@@ -53,15 +53,25 @@ export default function DashboardUser({
   // Document Vault State
   const [vaultFiles, setVaultFiles] = useState<Array<{ id: string, name: string, size: string, uploadedAt: string, status: string, serviceTitle: string }>>([]);
 
-  // Profile editable details
+  // Profile editable details — a newly registered account has NO identity data
+  // pre-filled. The panel stays empty until the user fills it from this tab.
   const [profileData, setProfileData] = useState({
     firstName: currentUser.firstName,
     lastName: currentUser.lastName,
-    nationalId: '0019283746',
-    mobile: currentUser.phoneNumber || '09123456789',
-    postalCode: '1439208311',
-    address: 'تهران، خیابان ولیعصر، بالاتر از میدان ونک، کوچه شقایق، پلاک ۴، واحد ۲'
+    nationalId: currentUser.nationalId || '',
+    mobile: currentUser.phoneNumber || '',
+    postalCode: currentUser.postalCode || '',
+    address: currentUser.address || ''
   });
+
+  // Identity data counts as complete only when the user has actually filled it
+  const isIdentityComplete = Boolean(
+    profileData.nationalId.trim() && profileData.postalCode.trim() && profileData.address.trim()
+  );
+
+  // Phone verification (OTP login) and the wallet are always ready for a fresh
+  // account; filling the identity details is the only remaining step.
+  const identityProgress = isIdentityComplete ? 100 : 67;
   const [isProfileSaved, setIsProfileSaved] = useState(false);
   const [isProfileSaving, setIsProfileSaving] = useState(false);
 
@@ -111,7 +121,7 @@ export default function DashboardUser({
 
       const data = await res.json();
       if (res.ok) {
-        setReviewSuccessMessage("نظر و امتیاز شما با موفقیت ثبت شد. از همراهی شما با سامانه امیران سپاسگزاریم.");
+        setReviewSuccessMessage("نظر و امتیاز شما با موفقیت ثبت شد. از همراهی شما با سامانه امیرانت سپاسگزاریم.");
         setIsEditingReview(false);
         onRefreshRequests();
         if (data.request) {
@@ -134,6 +144,26 @@ export default function DashboardUser({
       setWalletBalance(currentUser.walletBalance);
     }
   }, [currentUser.walletBalance]);
+
+  // Load persisted identity details whenever the profile arrives or updates
+  useEffect(() => {
+    setProfileData({
+      firstName: currentUser.firstName || '',
+      lastName: currentUser.lastName || '',
+      nationalId: currentUser.nationalId || '',
+      mobile: currentUser.phoneNumber || '',
+      postalCode: currentUser.postalCode || '',
+      address: currentUser.address || ''
+    });
+  }, [
+    currentUser.id,
+    currentUser.firstName,
+    currentUser.lastName,
+    currentUser.phoneNumber,
+    currentUser.nationalId,
+    currentUser.postalCode,
+    currentUser.address
+  ]);
 
   // Handle Request Cancellation with Refund
   const handleConfirmCancel = async () => {
@@ -179,18 +209,22 @@ export default function DashboardUser({
           firstName: profileData.firstName,
           lastName: profileData.lastName,
           phoneNumber: profileData.mobile,
+          nationalId: profileData.nationalId,
+          postalCode: profileData.postalCode,
+          address: profileData.address,
         })
       });
       const data = await res.json();
       if (res.ok) {
         setIsProfileSaved(true);
         if (onUserUpdate && data.user) {
+          // Prefer the server-persisted values (falling back to local state)
           onUserUpdate({
             ...currentUser,
             ...data.user,
-            nationalId: profileData.nationalId,
-            address: profileData.address,
-            postalCode: profileData.postalCode
+            nationalId: data.user.nationalId ?? profileData.nationalId,
+            address: data.user.address ?? profileData.address,
+            postalCode: data.user.postalCode ?? profileData.postalCode
           });
         }
         setTimeout(() => setIsProfileSaved(false), 3500);
@@ -246,13 +280,8 @@ export default function DashboardUser({
         });
       });
     });
-    // Add couple of mock default verified documents to make it rich
-    if (list.length === 0) {
-      list.push(
-        { id: 'd-1', name: 'کارت ملی هوشمند - رویه اول.jpg', size: '1.2 MB', uploadedAt: '۱۴۰۲/۱۲/۰۵', status: 'approved', serviceTitle: 'بایگانی عمومی' },
-        { id: 'd-2', name: 'برگ سبز خودرو پژو ۲۰۷.pdf', size: '4.5 MB', uploadedAt: '۱۴۰۲/۱۲/۱۰', status: 'approved', serviceTitle: 'بایگانی عمومی' }
-      );
-    }
+    // No fake/placeholder documents: a new account's vault starts empty and
+    // only fills up with documents the user actually uploads.
     setVaultFiles(list);
   }, [requests]);
 
@@ -344,12 +373,19 @@ export default function DashboardUser({
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl sm:text-2xl font-black text-slate-900">{currentUser.firstName} {currentUser.lastName}</h1>
-              <span className="bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full text-xs font-bold border border-emerald-200 flex items-center gap-1.5 shadow-2xs">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>احراز هویت شده</span>
-              </span>
+              {isIdentityComplete ? (
+                <span className="bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full text-xs font-bold border border-emerald-200 flex items-center gap-1.5 shadow-2xs">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>اطلاعات هویتی تکمیل شده</span>
+                </span>
+              ) : (
+                <span className="bg-amber-50 text-amber-700 px-3 py-1 rounded-full text-xs font-bold border border-amber-200 flex items-center gap-1.5 shadow-2xs">
+                  <AlertCircle className="w-4 h-4 text-amber-600" />
+                  <span>تکمیل اطلاعات هویتی باقی مانده است</span>
+                </span>
+              )}
             </div>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1 font-medium">سامانه ملی خدمات اداری و ثبتی امیران • شماره همراه: {formatNumber(currentUser.phoneNumber)}</p>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1 font-medium">سامانه ملی خدمات اداری و ثبتی امیرانت • شماره همراه: {formatNumber(currentUser.phoneNumber)}</p>
           </div>
         </div>
         
@@ -551,7 +587,7 @@ export default function DashboardUser({
                         <div className="text-left sm:text-right bg-black/15 px-3 py-1.5 rounded-xl border border-white/10">
                           <span className="text-[10px] text-emerald-200 block">شماره ثبت رسمی:</span>
                           <span className="font-mono text-xs font-black tracking-wider text-amber-200">
-                            {selectedReq.finalDocument?.certNumber || `AMR-${selectedReq.trackingCode.replace(/\D/g, '') || '924102'}`}
+                            {selectedReq.finalDocument?.certNumber || `AMT-${selectedReq.trackingCode.replace(/\D/g, '') || '924102'}`}
                           </span>
                         </div>
                       </div>
@@ -568,7 +604,7 @@ export default function DashboardUser({
 
                         <button
                           type="button"
-                          onClick={() => alert(`دانلود سند رسمی «${selectedReq.finalDocument?.name || 'گواهی_نهایی.pdf'}» با تاییدیه دیجیتال پیشخوان امیران با موفقیت آغاز شد.`)}
+                          onClick={() => alert(`دانلود سند رسمی «${selectedReq.finalDocument?.name || 'گواهی_نهایی.pdf'}» با تاییدیه دیجیتال پیشخوان امیرانت با موفقیت آغاز شد.`)}
                           className="w-full sm:w-auto px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
                         >
                           <Download className="w-4 h-4" />
@@ -954,7 +990,7 @@ export default function DashboardUser({
                       <div className="space-y-2">
                         <div className="inline-flex items-center gap-2 bg-white/10 px-3 py-1 rounded-full text-xs font-bold backdrop-blur-xs border border-white/20">
                           <ShieldCheck className="w-4 h-4 text-emerald-300" />
-                          <span>کیف پول الکترونیکی هوشمند امیران</span>
+                          <span>کیف پول الکترونیکی هوشمند امیرانت</span>
                         </div>
                         <h3 className="text-xl sm:text-2xl font-black">موجودی قابل استفاده: {formatPrice(walletBalance)}</h3>
                         <p className="text-xs sm:text-sm text-purple-100 max-w-xl leading-relaxed">
@@ -1040,30 +1076,47 @@ export default function DashboardUser({
                       <div className="flex items-center gap-4 pb-3 border-b border-slate-100">
                         <div className="relative w-12 h-12 flex items-center justify-center shrink-0">
                           <div className="absolute inset-0 rounded-full border-4 border-slate-100"></div>
-                          <div className="absolute inset-0 rounded-full border-4 border-[#9c27b0] border-t-transparent border-l-transparent"></div>
-                          <span className="text-xs font-black text-slate-900">۱۰۰٪</span>
+                          <div className={`absolute inset-0 rounded-full border-4 ${isIdentityComplete ? 'border-[#9c27b0]' : 'border-amber-400'} border-t-transparent border-l-transparent`}></div>
+                          <span className="text-xs font-black text-slate-900">{formatNumber(identityProgress)}٪</span>
                         </div>
                         <div>
-                          <p className="text-xs sm:text-sm font-black text-slate-900">احراز هویت کامل</p>
-                          <p className="text-xs text-slate-500 font-medium">کد ملی با تطابق شاهکار تایید گردید.</p>
+                          <p className="text-xs sm:text-sm font-black text-slate-900">
+                            {isIdentityComplete ? 'اطلاعات هویتی کامل' : 'اطلاعات هویتی ناقص'}
+                          </p>
+                          <p className="text-xs text-slate-500 font-medium">
+                            {isIdentityComplete
+                              ? 'مشخصات هویتی شما ثبت شده است.'
+                              : 'برای تسریع صدور پرونده، مشخصات هویتی خود را تکمیل کنید.'}
+                          </p>
                         </div>
                       </div>
 
                       {/* Checklist items */}
                       <div className="space-y-3 text-xs sm:text-sm font-semibold">
                         <div className="flex items-center gap-2.5 text-emerald-700">
-                          <CheckCircle className="w-4.5 h-4.5 text-emerald-500" />
-                          <span>تایید برخط شماره همراه از سامانه شاهکار</span>
+                          <CheckCircle className="w-4 h-4 text-emerald-500" />
+                          <span>تایید برخط شماره همراه با رمز یکبارمصرف</span>
+                        </div>
+                        <div className={`flex items-center gap-2.5 ${isIdentityComplete ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          {isIdentityComplete
+                            ? <CheckCircle className="w-4 h-4 text-emerald-500" />
+                            : <AlertCircle className="w-4 h-4 text-amber-500" />}
+                          <span>تکمیل اطلاعات هویتی (کد ملی، کد پستی و نشانی)</span>
                         </div>
                         <div className="flex items-center gap-2.5 text-emerald-700">
-                          <CheckCircle className="w-4.5 h-4.5 text-emerald-500" />
-                          <span>استعلام هویت از پایگاه ثبت احوال</span>
-                        </div>
-                        <div className="flex items-center gap-2.5 text-emerald-700">
-                          <CheckCircle className="w-4.5 h-4.5 text-emerald-500" />
+                          <CheckCircle className="w-4 h-4 text-emerald-500" />
                           <span>کیف پول الکترونیکی اختصاصی فعال</span>
                         </div>
                       </div>
+
+                      {!isIdentityComplete && (
+                        <button
+                          onClick={() => setActiveMenu('profile')}
+                          className="w-full py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-black transition-all cursor-pointer"
+                        >
+                          تکمیل اطلاعات هویتی
+                        </button>
+                      )}
                     </div>
 
                   </div>
@@ -1106,7 +1159,7 @@ export default function DashboardUser({
                     <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-3 border-b border-slate-200">
                       <div>
                         <h2 className="text-lg font-black text-slate-900">لیست پرونده‌ها و درخواست‌ها</h2>
-                        <p className="text-xs sm:text-sm text-slate-500 mt-0.5">مشاهده وضعیت و پیگیری کلیه درخواست‌های ثبت‌شده شما در پیشخوان امیران.</p>
+                        <p className="text-xs sm:text-sm text-slate-500 mt-0.5">مشاهده وضعیت و پیگیری کلیه درخواست‌های ثبت‌شده شما در پیشخوان امیرانت.</p>
                       </div>
 
                       {/* Search Input */}
@@ -1294,7 +1347,7 @@ export default function DashboardUser({
                       
                       <div className="space-y-4 relative z-10">
                         <div className="flex justify-between items-center">
-                          <span className="text-xs font-bold text-purple-200 uppercase tracking-wider">کیف پول الکترونیکی امیران</span>
+                          <span className="text-xs font-bold text-purple-200 uppercase tracking-wider">کیف پول الکترونیکی امیرانت</span>
                           <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center backdrop-blur-xs border border-white/20">
                             <Wallet className="w-5 h-5 text-amber-300" />
                           </div>
@@ -1312,8 +1365,8 @@ export default function DashboardUser({
                           <span className="font-bold text-white">{currentUser.firstName} {currentUser.lastName}</span>
                         </div>
                         <div className="flex justify-between font-mono">
-                          <span>شماره شبا مجازی:</span>
-                          <span className="font-bold text-amber-300">IR92-0600-AMIRAN-{currentUser.id}</span>
+                          <span>شناسه کیف پول:</span>
+                          <span className="font-bold text-amber-300" dir="ltr">{currentUser.id}</span>
                         </div>
                       </div>
                     </div>
@@ -1494,6 +1547,13 @@ export default function DashboardUser({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
+                          {vaultFiles.length === 0 && (
+                            <tr>
+                              <td colSpan={6} className="p-10 text-center text-xs sm:text-sm text-slate-500 font-semibold leading-relaxed">
+                                هنوز سندی در بایگانی شما ثبت نشده است. با گزینه «بارگذاری سند جدید» یا پس از ارسال مدارک در پرونده‌ها، فایل‌های شما اینجا نمایش داده می‌شود.
+                              </td>
+                            </tr>
+                          )}
                           {vaultFiles.map((f, idx) => (
                             <tr key={f.id || idx} className="hover:bg-slate-50/50">
                               <td className="p-4 flex items-center gap-2.5">
@@ -1544,6 +1604,13 @@ export default function DashboardUser({
                       </div>
                     )}
 
+                    {!isIdentityComplete && (
+                      <div className="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-start sm:items-center gap-2">
+                        <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+                        <span>اطلاعات هویتی شما هنوز تکمیل نشده است؛ لطفاً کد ملی، کد پستی و نشانی دقیق محل سکونت را وارد و ذخیره کنید.</span>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                       <div className="space-y-2 text-right">
                         <label className="text-xs font-black text-slate-700">نام کوچک (مطابق شناسنامه):</label>
@@ -1571,12 +1638,13 @@ export default function DashboardUser({
                           type="text"
                           value={profileData.nationalId}
                           onChange={(e) => setProfileData(prev => ({ ...prev, nationalId: e.target.value }))}
+                          placeholder="کد ملی ۱۰ رقمی خود را وارد کنید"
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 font-mono"
                         />
                       </div>
 
                       <div className="space-y-2 text-right">
-                        <label className="text-xs font-black text-slate-700">تلفن همراه فعال (با تطابق شاهکار):</label>
+                        <label className="text-xs font-black text-slate-700">تلفن همراه حساب کاربری:</label>
                         <input
                           type="text"
                           value={profileData.mobile}
@@ -1591,6 +1659,7 @@ export default function DashboardUser({
                           type="text"
                           value={profileData.postalCode}
                           onChange={(e) => setProfileData(prev => ({ ...prev, postalCode: e.target.value }))}
+                          placeholder="کد پستی ۱۰ رقمی محل سکونت"
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 font-mono"
                         />
                       </div>
@@ -1601,6 +1670,7 @@ export default function DashboardUser({
                           rows={3}
                           value={profileData.address}
                           onChange={(e) => setProfileData(prev => ({ ...prev, address: e.target.value }))}
+                          placeholder="نشانی کامل محل سکونت (شهر، خیابان، پلاک و واحد)"
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 leading-relaxed"
                         />
                       </div>
@@ -1696,7 +1766,7 @@ export default function DashboardUser({
             <PaymentGateway
               amount={activeZarinpalTopup.amount}
               trackingCode={`WAL-${currentUser.id.slice(-6).toUpperCase()}`}
-              serviceTitle="شارژ آنلاین کیف پول - پیشخوان خدمات الکترونیک امیران"
+              serviceTitle="شارژ آنلاین کیف پول - پیشخوان خدمات الکترونیک امیرانت"
               userPhone={currentUser.phoneNumber}
               type="wallet"
               onSuccess={(receipt?: PaymentGatewayReceipt) => {

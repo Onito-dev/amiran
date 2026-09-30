@@ -665,7 +665,7 @@ export default function App() {
                       <span>ساده، شفاف و قانونی</span>
                     </div>
                     <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                      فرآیند ۴ مرحله‌ای دریافت خدمات در امیران
+                      فرآیند ۴ مرحله‌ای دریافت خدمات در امیرانت
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto font-medium">
                       تنها با طی ۴ گام کوتاه، درخواست شما ثبت شده و مراحل آن توسط کارشناس معین پرونده پیگیری می‌شود.
@@ -735,7 +735,7 @@ export default function App() {
                       <span>استانداردهای اعتماد و کیفیت</span>
                     </div>
                     <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                      چرا امور اداری و ثبتی خود را به پیشخوان امیران می‌سپارید؟
+                      چرا امور اداری و ثبتی خود را به پیشخوان امیرانت می‌سپارید؟
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-600 max-w-2xl mx-auto font-medium">
                       تعهد ما بر پایه قانونمندی، شفافیت کامل تعرفه‌ها و پاسخگویی بی‌واسطه کارشناسان متخصص بنا شده است.
@@ -821,15 +821,15 @@ export default function App() {
                       پاسخ به سوالات متداول متقاضیان
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-600 font-medium">
-                      پاسخ شفاف به پرتکرارترین پرسش‌ها درباره مدارک، زمان تحویل و رهگیری پرونده در پیشخوان امیران.
+                      پاسخ شفاف به پرتکرارترین پرسش‌ها درباره مدارک، زمان تحویل و رهگیری پرونده در پیشخوان امیرانت.
                     </p>
                   </div>
 
                   <div className="space-y-3.5">
                     {[
                       {
-                        q: "پیشخوان امیران چه وظایفی را بر عهده دارد؟",
-                        a: "امیران به عنوان کارگزار رسمی خدمات الکترونیکی، وظیفه بررسی انطباق مدارک، ثبت اولیه در سامانه‌های مربوطه، پرداخت حقوق دولتی و پیگیری اداری تا حصول نتیجه نهایی را بر عهده دارد. تصمیم نهایی قانونی با ارگان‌های دولتی و ثبتی است و کارشناس امیران فرآیند را تسهیل و تسریع می‌نماید."
+                        q: "پیشخوان امیرانت چه وظایفی را بر عهده دارد؟",
+                        a: "امیرانت به عنوان کارگزار رسمی خدمات الکترونیکی، وظیفه بررسی انطباق مدارک، ثبت اولیه در سامانه‌های مربوطه، پرداخت حقوق دولتی و پیگیری اداری تا حصول نتیجه نهایی را بر عهده دارد. تصمیم نهایی قانونی با ارگان‌های دولتی و ثبتی است و کارشناس امیرانت فرآیند را تسهیل و تسریع می‌نماید."
                       },
                       {
                         q: "ثبت درخواست در سامانه چقدر زمان می‌برد؟",
@@ -866,7 +866,7 @@ export default function App() {
                   <div className="bg-gradient-to-r from-purple-950 via-purple-900 to-[#7b1fa2] text-white p-6 sm:p-8 rounded-3xl flex flex-col sm:flex-row items-center justify-between gap-5 shadow-xl shadow-purple-900/15">
                     <div className="space-y-1.5 text-center sm:text-right">
                       <h3 className="text-base font-black">نیاز به راهنمایی بیشتر یا مشاوره پرونده خاص دارید؟</h3>
-                      <p className="text-xs text-purple-100 font-medium">کارشناسان پیشخوان امیران در تمامی ساعات اداری آماده پاسخگویی و راهنمایی شما هستند.</p>
+                      <p className="text-xs text-purple-100 font-medium">کارشناسان پیشخوان امیرانت در تمامی ساعات اداری آماده پاسخگویی و راهنمایی شما هستند.</p>
                     </div>
                     <a
                       href="tel:02188990011"
@@ -967,7 +967,7 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8">
 
           <div className="space-y-4">
-            <h3 className="text-white text-base font-black">پیشخوان خدمات الکترونیک امیران</h3>
+            <h3 className="text-white text-base font-black">پیشخوان خدمات الکترونیک امیرانت</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
               ارائه آنلاین خدمات اداری، ثبتی و استعلامات دولتی بدون نیاز به مراجعه حضوری و با پیگیری مستقیم کارشناسان مجرب.
             </p>
@@ -1004,7 +1004,7 @@ export default function App() {
           </div>
 
           <div className="space-y-4">
-            <h4 className="text-white text-xs font-bold">تماس با پشتیبانی امیران</h4>
+            <h4 className="text-white text-xs font-bold">تماس با پشتیبانی امیرانت</h4>
             <p className="text-xs text-slate-400 leading-relaxed">تهران، میدان ونک، خیابان ملاصدرا، ساختمان اداری نگین، طبقه ۴</p>
             <p className="text-xs text-slate-400">تلفن پشتیبانی: <strong className="font-mono text-slate-200">۰۲۱-۸۸۹۹۰۰۱۱</strong></p>
           </div>
@@ -1012,7 +1012,7 @@ export default function App() {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-t border-slate-800 mt-10 pt-6 text-center text-xs text-slate-500 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <p>© {new Intl.DateTimeFormat('fa-IR', { year: 'numeric' }).format(new Date())} کلیه حقوق مادی و معنوی این پلتفرم متعلق به پیشخوان خدمات «امیران» می‌باشد.</p>
+          <p>© {new Intl.DateTimeFormat('fa-IR', { year: 'numeric' }).format(new Date())} کلیه حقوق مادی و معنوی این پلتفرم متعلق به پیشخوان خدمات «امیرانت» می‌باشد.</p>
           <div className="flex gap-4">
             <a href="/terms.html" className="hover:text-slate-300 transition-colors">قوانین و مقررات پلتفرم</a>
             <a href="/privacy.html" className="hover:text-slate-300 transition-colors">حریم خصوصی کاربران</a>

@@ -33,13 +33,13 @@ async function main() {
   await pg.initialise();
   await pg.start();
   try {
-    await pg.createDatabase("amiran");
+    await pg.createDatabase("amirant");
   } catch {
     // already exists
   }
   console.log("");
   console.log("=== LOCAL DEV DATABASE READY ===");
-  console.log(`DATABASE_URL=postgres://postgres:postgres@localhost:${PORT}/amiran`);
+  console.log(`DATABASE_URL=postgres://postgres:postgres@localhost:${PORT}/amirant`);
   console.log("================================");
   console.log("[dev-db] running. Press Ctrl+C to stop.");
 

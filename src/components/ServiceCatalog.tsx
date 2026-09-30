@@ -52,7 +52,7 @@ export default function ServiceCatalog({ services, categories, onSelectService, 
             <span>کاتالوگ جامع خدمات</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            خدمات پیشخوان الکترونیک امیران
+            خدمات پیشخوان الکترونیک امیرانت
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 font-medium max-w-xl">
             خدمت مورد نظر خود را انتخاب کنید تا مشخصات مدارک، تعرفه رسمی و مدت زمان انجام کار را مشاهده فرمایید.
