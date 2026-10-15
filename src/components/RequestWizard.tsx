@@ -3,7 +3,7 @@ import { Service, User } from '../types.js';
 import FileUploader from './FileUploader.js';
 import PaymentGateway from './PaymentGateway.js';
 import { Check, ArrowLeft, ArrowRight, ShieldCheck, ClipboardList, CreditCard, CheckCircle2, RefreshCw, Wallet } from 'lucide-react';
-import { formatPrice } from '../utils/jalali.js';
+import { formatPrice, formatPhoneNumber } from '../utils/jalali.js';
 import { apiFetch } from '../utils/api.js';
 
 interface RequestWizardProps {
@@ -17,9 +17,11 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState<Record<string, string>>({});
   const [uploadedFiles, setUploadedFiles] = useState<{ docName: string; name: string; url: string; fileType: string; size: string }[]>([]);
+  const [uploadingCount, setUploadingCount] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdRequest, setCreatedRequest] = useState<any>(null);
   const [showPaymentGateway, setShowPaymentGateway] = useState(false);
+
 
   const hasSufficientWallet = (currentUser.walletBalance || 0) >= service.price;
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'wallet' | 'gateway'>(
@@ -52,6 +54,10 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   };
 
   const validateStep2 = () => {
+    if (uploadingCount > 0) {
+      alert("مدارک در حال بارگذاری هستند، لطفاً تا اتمام آپلود فایل‌ها چند لحظه صبر نمایید.");
+      return false;
+    }
     if (safeRequiredDocs.length > 0 && uploadedFiles.length < safeRequiredDocs.length) {
       alert("لطفاً تمامی مدارک الزامی ذکر شده را بارگذاری نمایید.");
       return false;
@@ -72,58 +78,74 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   };
 
   const handleCreateRequest = async () => {
+    if (uploadingCount > 0) {
+      alert("مدارک در حال ارسال هستند، لطفاً چند لحظه صبر کنید.");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      // Step 1: Create request as pending/unpaid
-      const response = await apiFetch('/api/v1/requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          serviceId: service.id,
-          customerId: currentUser.id,
-          formData: {
-            ...formData,
-            // Real server-side file ids; the server attaches these rows to the case
-            __pendingFileIds: uploadedFiles
-              .map((f) => (f.url.match(/\/api\/v1\/files\/([a-f0-9]+)/) || [])[1])
-              .filter(Boolean),
-          },
-          invoiceAmount: service.price
-        })
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
+      let targetReq = createdRequest;
 
-      // Step 2: Upload files
-      const uploadResponse = await apiFetch(`/api/v1/requests/${data.request.id}/documents`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          documents: uploadedFiles.map(f => ({
-            name: f.name,
-            url: f.url,
-            fileType: f.fileType,
-            size: f.size
-          }))
-        })
-      });
-      const uploadData = await uploadResponse.json();
-      if (!uploadResponse.ok) throw new Error(uploadData.error);
+      // Step 1: Create request as pending/unpaid if not already created
+      if (!targetReq) {
+        const response = await apiFetch('/api/v1/requests', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            serviceId: service.id,
+            customerId: currentUser.id || (currentUser as any).uid,
+            formData: {
+              ...formData,
+              // Real server-side file ids; the server attaches these rows to the case
+              __pendingFileIds: uploadedFiles
+                .map((f) => (f.url.match(/\/api\/v1\/files\/([a-f0-9]+)/) || [])[1])
+                .filter(Boolean),
+            },
+            invoiceAmount: service.price
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'خطا در ثبت اولیه پرونده');
+        targetReq = data.request;
+        setCreatedRequest(targetReq);
+      }
+
+      // Step 2: Attach uploaded document rows if present
+      let finalReq = targetReq;
+      if (uploadedFiles.length > 0 && (!targetReq.documents || targetReq.documents.length === 0)) {
+        const uploadResponse = await apiFetch(`/api/v1/requests/${targetReq.id}/documents`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            documents: uploadedFiles.map(f => ({
+              name: f.name,
+              url: f.url,
+              fileType: f.fileType,
+              size: f.size
+            }))
+          })
+        });
+        const uploadData = await uploadResponse.json();
+        if (!uploadResponse.ok) throw new Error(uploadData.error || 'خطا در ثبت مدارک آپلود شده');
+        finalReq = uploadData.request;
+        setCreatedRequest(finalReq);
+      }
 
       // Step 3: Handle Payment Method
       if (selectedPaymentMethod === 'wallet') {
-        const payResponse = await apiFetch(`/api/v1/requests/${uploadData.request.id}/pay`, {
+        const payResponse = await apiFetch(`/api/v1/requests/${finalReq.id}/pay`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ paymentMethod: 'wallet' })
         });
         const payData = await payResponse.json();
-        if (!payResponse.ok) throw new Error(payData.error);
+        if (!payResponse.ok) throw new Error(payData.error || 'خطا در پرداخت از کیف پول');
 
         setCreatedRequest(payData.request);
         setStep(5); // Proceed immediately to success!
       } else {
-        setCreatedRequest(uploadData.request);
+        setCreatedRequest(finalReq);
         setShowPaymentGateway(true);
       }
     } catch (err: any) {
@@ -296,6 +318,8 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                     label={`سند شماره ${idx + 1}`}
                     requiredDocName={doc}
                     onFileUploaded={(fileInfo) => handleFileUpload(doc, fileInfo)}
+                    onUploadStart={() => setUploadingCount((prev) => prev + 1)}
+                    onUploadEnd={() => setUploadingCount((prev) => Math.max(0, prev - 1))}
                   />
                 ))
               )}
@@ -465,7 +489,9 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-400">تلفن پیگیری متقاضی:</span>
-                <span className="font-mono font-semibold text-gray-700">{currentUser.phoneNumber}</span>
+                <span dir="ltr" className="font-mono font-semibold text-gray-700 inline-block" style={{ unicodeBidi: 'isolate' }}>
+                  {formatPhoneNumber(currentUser.phoneNumber)}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-400">نوع خدمت:</span>
@@ -506,10 +532,24 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
               <button
                 type="button"
                 onClick={handleNext}
-                className="inline-flex items-center gap-1 bg-[#9c27b0] hover:bg-purple-800 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-purple-900/10 transition-all"
+                disabled={step === 2 && uploadingCount > 0}
+                className={`inline-flex items-center gap-1.5 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all ${
+                  step === 2 && uploadingCount > 0
+                    ? 'bg-purple-300 cursor-wait'
+                    : 'bg-[#9c27b0] hover:bg-purple-800 shadow-purple-900/10 cursor-pointer'
+                }`}
               >
-                <span>مرحله بعد</span>
-                <ArrowLeft className="w-4 h-4" />
+                {step === 2 && uploadingCount > 0 ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>در حال بارگذاری مدارک...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>مرحله بعد</span>
+                    <ArrowLeft className="w-4 h-4" />
+                  </>
+                )}
               </button>
             ) : step === 3 ? (
               <button

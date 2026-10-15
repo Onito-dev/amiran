@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Shield, Phone, User as UserIcon, LogIn, X, Mail, KeyRound, ArrowRight, RotateCcw, CheckCircle2, MessageSquare } from 'lucide-react';
 import { User } from '../types.js';
 import { setToken, getToken } from '../utils/api.js';
+import { formatPhoneNumber } from '../utils/jalali.js';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -222,9 +223,17 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                 : 'تایید شماره تلفن همراه'}
             </h2>
             <p className="text-xs text-slate-500 font-medium">
-              {step === 'phone'
-                ? 'رمز یکبار مصرف (OTP) از طریق پیامک به خط شما ارسال خواهد شد'
-                : `کد ۵ رقمی ارسال شده به شماره ${phoneNumber} را وارد کنید`}
+              {step === 'phone' ? (
+                'رمز یکبار مصرف (OTP) از طریق پیامک به خط شما ارسال خواهد شد'
+              ) : (
+                <span>
+                  کد ۵ رقمی ارسال شده به شماره{' '}
+                  <span dir="ltr" className="font-bold font-mono text-slate-800 inline-block" style={{ unicodeBidi: 'isolate' }}>
+                    {formatPhoneNumber(phoneNumber)}
+                  </span>{' '}
+                  را وارد کنید
+                </span>
+              )}
             </p>
           </div>
 
@@ -354,7 +363,9 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
               <div className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
                 <div>
                   <span className="text-slate-500 block text-[11px]">شماره گیرنده:</span>
-                  <span className="font-bold font-mono text-slate-800 text-sm">{phoneNumber}</span>
+                  <span dir="ltr" className="font-bold font-mono text-slate-800 text-sm inline-block" style={{ unicodeBidi: 'isolate' }}>
+                    {formatPhoneNumber(phoneNumber)}
+                  </span>
                 </div>
                 <button
                   type="button"

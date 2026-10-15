@@ -32,6 +32,8 @@ html {
   background-color: #f8fafc;
   color: #0f172a;
   font-feature-settings: "ss01", "ss02";
+  overflow-x: hidden;
+  max-width: 100vw;
 }
 
 body {
@@ -43,7 +45,19 @@ body {
   -moz-osx-font-smoothing: grayscale;
   font-family: var(--font-sans);
   line-height: 1.6;
+  overflow-x: hidden;
+  max-width: 100vw;
+  width: 100%;
 }
+
+/* Isolated BiDi direction for phone and landline numbers */
+.phone-number, [data-phone] {
+  direction: ltr !important;
+  unicode-bidi: isolate;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
 
 /* Persian typography rendering enhancements */
 h1, h2, h3, h4, h5, h6 {

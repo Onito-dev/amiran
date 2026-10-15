@@ -110,12 +110,12 @@ export default function Navbar({
         </div>
 
         {/* Left Side: Auth, Switcher, Alerts, Wallet */}
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 max-w-full">
           
-          {/* Quick Mobile Catalog Button */}
+          {/* Quick Catalog Button (hidden on tiny screens when logged in to prevent crowding) */}
           <button
             onClick={onNavigateCatalog}
-            className={`flex md:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+            className={`hidden ${currentUser ? 'lg:flex' : 'sm:flex'} md:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
               activeView === 'catalog'
                 ? 'bg-[#9c27b0] text-white border-[#9c27b0] shadow-xs'
                 : 'bg-purple-50 text-[#9c27b0] border-purple-200/80 hover:bg-purple-100'
@@ -123,24 +123,21 @@ export default function Navbar({
             title="مشاهده کاتالوگ همه خدمات"
           >
             <BookOpen className="w-3.5 h-3.5" />
-            {/* Icon-only on phones so the dashboard/logout buttons stay on screen */}
-            <span className="hidden sm:inline">کاتالوگ خدمات</span>
+            <span>کاتالوگ خدمات</span>
           </button>
           
-          {/* DEMO ROLE SWITCHER — removed for production. Access control is
-              now enforced server-side per authenticated user. */}
-          {/* WALLET BADGE / BUTTON (When user is logged in) */}
+          {/* WALLET BADGE (Clean on desktop/tablet, hidden on mobile phone row where it crowded out navigation) */}
           {currentUser && (
             <button
               onClick={onNavigateDashboard}
-              className="px-3 py-1.5 sm:py-2 bg-gradient-to-r from-amber-500/10 to-amber-500/20 hover:from-amber-500/20 hover:to-amber-500/30 border border-amber-300 text-amber-900 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer shadow-xs"
+              className="hidden md:flex px-3 py-1.5 sm:py-2 bg-gradient-to-r from-amber-500/10 to-amber-500/20 hover:from-amber-500/20 hover:to-amber-500/30 border border-amber-300 text-amber-900 rounded-xl text-xs sm:text-sm font-bold items-center gap-1.5 transition-all cursor-pointer shadow-xs shrink-0"
               title="مشاهده موجودی و شارژ کیف پول"
             >
-              <div className="hidden sm:flex w-5 h-5 rounded-md bg-amber-500 text-white items-center justify-center shrink-0 shadow-xs">
+              <div className="w-5 h-5 rounded-md bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
                 <Wallet className="w-3.5 h-3.5" />
               </div>
               <div className="flex items-center gap-1">
-                <span className="text-xs text-amber-800 hidden md:inline">کیف پول:</span>
+                <span className="text-xs text-amber-800">کیف پول:</span>
                 <span className="font-extrabold">{formatPrice(currentUser.walletBalance || 0)}</span>
               </div>
             </button>
@@ -148,7 +145,7 @@ export default function Navbar({
 
           {/* Notification Box */}
           {currentUser && (
-            <div className="relative">
+            <div className="relative shrink-0">
               <button
                 onClick={() => {
                   setShowNotifications(!showNotifications);
@@ -163,7 +160,7 @@ export default function Navbar({
               </button>
 
               {showNotifications && (
-                <div className="absolute left-0 mt-2 w-80 bg-white border border-purple-100 rounded-2xl shadow-2xl p-4 z-50 text-right text-xs space-y-3 animate-fade-in">
+                <div className="fixed inset-x-3 top-16 sm:absolute sm:inset-auto sm:left-0 sm:mt-2 w-auto sm:w-80 max-w-[calc(100vw-1.5rem)] bg-white border border-purple-100 rounded-2xl shadow-2xl p-4 z-50 text-right text-xs space-y-3 animate-fade-in">
                   <div className="flex justify-between items-center pb-2 border-b border-purple-50">
                     <span className="font-black text-sm text-slate-800">صندوق اعلان‌ها و رویدادها</span>
                     <span className="text-xs text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md font-bold">{formatNumber(notifications.length)} پیام</span>
@@ -189,28 +186,37 @@ export default function Navbar({
 
           {/* Auth Status & Nav actions */}
           {currentUser ? (
-            <div className="flex items-center gap-2">
-              {/* Go to Panel / Dashboard */}
-              <button
-                onClick={onNavigateDashboard}
-                className="px-3.5 py-2 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-purple-900/15 transition-all flex items-center gap-1.5 cursor-pointer"
-              >
-                <LayoutDashboard className="w-4 h-4 shrink-0" />
-                {/* Full role label on wide screens, short label on phones where
-                    the row would otherwise overflow. */}
-                <span className="hidden sm:inline">
-                  {currentUser.role === 'admin' 
-                    ? 'پنل مدیریت' 
-                    : currentUser.role === 'operator' 
-                    ? 'پنل کارشناسی' 
-                    : 'پنل کاربری'
-                  }
-                </span>
-                <span className="sm:hidden">پنل</span>
-              </button>
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Go to Panel / Dashboard or back to Home */}
+              {activeView === 'dashboard' ? (
+                <button
+                  onClick={onNavigateHome}
+                  className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-purple-100 hover:bg-purple-200 text-[#9c27b0] rounded-xl text-xs sm:text-sm font-black transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+                  title="بازگشت به صفحه اصلی"
+                >
+                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                  <span>صفحه اصلی</span>
+                </button>
+              ) : (
+                <button
+                  onClick={onNavigateDashboard}
+                  className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-purple-900/15 transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <LayoutDashboard className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="hidden sm:inline">
+                    {currentUser.role === 'admin' 
+                      ? 'پنل مدیریت' 
+                      : currentUser.role === 'operator' 
+                      ? 'پنل کارشناسی' 
+                      : 'پنل کاربری'
+                    }
+                  </span>
+                  <span className="sm:hidden text-xs">پنل</span>
+                </button>
+              )}
 
-              {/* Profile Avatar Name info */}
-              <div className="hidden lg:flex items-center gap-2.5 px-3 py-1.5 bg-purple-50/80 border border-purple-100 rounded-xl select-none">
+              {/* Profile Avatar Name info (Desktop only) */}
+              <div className="hidden lg:flex items-center gap-2.5 px-3 py-1.5 bg-purple-50/80 border border-purple-100 rounded-xl select-none shrink-0">
                 <div className="text-right flex flex-col">
                   <span className="text-xs font-black text-slate-800 leading-tight">{currentUser.firstName} {currentUser.lastName}</span>
                   <span className="text-[11px] text-[#9c27b0] font-bold">{getRoleText(currentUser.role)}</span>
@@ -223,18 +229,18 @@ export default function Navbar({
               {/* Logout */}
               <button
                 onClick={onLogout}
-                className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl border border-rose-100 transition-colors cursor-pointer"
+                className="p-1.5 sm:p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl border border-rose-100 transition-colors cursor-pointer shrink-0"
                 title="خروج از کاربری"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
             </div>
           ) : (
             <button
               onClick={onOpenAuth}
-              className="px-4 py-2 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl text-xs sm:text-sm font-black shadow-md shadow-purple-900/15 transition-all flex items-center gap-2 cursor-pointer"
+              className="px-3 sm:px-4 py-1.5 sm:py-2 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl text-xs sm:text-sm font-black shadow-md shadow-purple-900/15 transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer shrink-0"
             >
-              <LogIn className="w-4 h-4" />
+              <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>ورود / عضویت</span>
             </button>
           )}

@@ -449,7 +449,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#fafafa] text-gray-900 font-sans flex flex-col justify-between">
+    <div className="min-h-screen bg-[#fafafa] text-gray-900 font-sans flex flex-col justify-between w-full max-w-full overflow-x-hidden">
 
       {/* 1. Header Navigation */}
       <Navbar
@@ -872,8 +872,8 @@ export default function App() {
                       href="tel:02188990011"
                       className="px-6 py-3 bg-white text-[#9c27b0] hover:bg-purple-50 rounded-2xl text-xs sm:text-sm font-black transition-all shrink-0 flex items-center gap-2 shadow-md"
                     >
-                      <PhoneCall className="w-4 h-4" />
-                      <span>تماس مستقیم: ۰۲۱-۸۸۹۹۰۰۱۱</span>
+                      <PhoneCall className="w-4 h-4 shrink-0" />
+                      <span>تماس مستقیم: <span dir="ltr" className="inline-block font-mono" style={{ unicodeBidi: 'isolate' }}>۰۲۱-۸۸۹۹۰۰۱۱</span></span>
                     </a>
                   </div>
 
@@ -1006,7 +1006,7 @@ export default function App() {
           <div className="space-y-4">
             <h4 className="text-white text-xs font-bold">تماس با پشتیبانی امیرانت</h4>
             <p className="text-xs text-slate-400 leading-relaxed">تهران، میدان ونک، خیابان ملاصدرا، ساختمان اداری نگین، طبقه ۴</p>
-            <p className="text-xs text-slate-400">تلفن پشتیبانی: <strong className="font-mono text-slate-200">۰۲۱-۸۸۹۹۰۰۱۱</strong></p>
+            <p className="text-xs text-slate-400">تلفن پشتیبانی: <strong className="font-mono text-slate-200 inline-block" dir="ltr" style={{ unicodeBidi: 'isolate' }}>۰۲۱-۸۸۹۹۰۰۱۱</strong></p>
           </div>
 
         </div>

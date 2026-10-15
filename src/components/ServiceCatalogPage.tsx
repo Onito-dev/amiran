@@ -529,7 +529,7 @@ export default function ServiceCatalogPage({
           <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
             <button
               type="button"
-              onClick={() => alert("کارشناسان امیرانت در روزهای کاری از ساعت ۸ الی ۱۸ پاسخگوی شما هستند. تلفن پشتیبانی: ۰۲۱-۸۸۹۹۰۰۱۱")}
+              onClick={() => alert("کارشناسان امیرانت در روزهای کاری از ساعت ۸ الی ۱۸ پاسخگوی شما هستند. تلفن پشتیبانی: \u202A۰۲۱-۸۸۹۹۰۰۱۱\u202C")}
               className="px-5 py-3 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 rounded-2xl text-xs font-black transition-all cursor-pointer text-center"
             >
               تماس با واحد پشتیبانی

@@ -16,6 +16,7 @@ import {
 } from "./src/otp-gateway";
 import { users, services, serviceRequests, notifications, sessions, otpCodes, paymentSessions, caseFiles } from "./src/db/schema";
 import { eq, sql, lt, and, inArray, isNull } from "drizzle-orm";
+import { initDatabaseIfNeeded } from "./src/db/init";
 
 // Initialize Gemini API Client lazily
 let ai: GoogleGenAI | null = null;
@@ -50,6 +51,16 @@ app.use((req, res, next) => {
   res.setHeader("X-XSS-Protection", "1; mode=block");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  next();
+});
+
+// Ensure DB initialization before handling any API requests
+app.use("/api", async (req, res, next) => {
+  try {
+    await initDatabaseIfNeeded();
+  } catch (err) {
+    console.error("API DB Init Middleware error:", err);
+  }
   next();
 });
 
@@ -304,19 +315,6 @@ app.get("/api/v1/files/:id", authenticate, async (req, res) => {
   }
 });
 
-// DB table creation + seeding live in src/db/init.ts so `npm run db:init`
-// can run them standalone (seed JSON is bundled at build time).
-import { initDatabaseIfNeeded } from "./src/db/init";
-
-// Ensure DB initialization before handling any API requests
-app.use("/api", async (req, res, next) => {
-  try {
-    await initDatabaseIfNeeded();
-  } catch (err) {
-    console.error("API DB Init Middleware error:", err);
-  }
-  next();
-});
 
 // ----------------------------------------------------
 // IPPANEL PATTERN SMS SERVICE (Edge API v1)

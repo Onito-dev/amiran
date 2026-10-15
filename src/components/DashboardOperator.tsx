@@ -7,7 +7,7 @@ import {
   Star, Award, ThumbsUp, AlertTriangle, Clock, Filter, UserCheck, 
   Download, RefreshCw, Sparkles, Building, ChevronRight, MessageCircle
 } from 'lucide-react';
-import { formatPrice, formatNumber } from '../utils/jalali.js';
+import { formatPrice, formatNumber, formatPhoneNumber } from '../utils/jalali.js';
 
 interface DashboardOperatorProps {
   requests: ServiceRequest[];
@@ -375,7 +375,9 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                   </div>
                   <div>
                     <span className="text-slate-400 block mb-1">شماره تماس مستقیم:</span>
-                    <strong className="text-slate-800 font-mono">{selectedReq.customerPhone}</strong>
+                    <strong className="text-slate-800 font-mono inline-block" dir="ltr" style={{ unicodeBidi: 'isolate' }}>
+                      {formatPhoneNumber(selectedReq.customerPhone)}
+                    </strong>
                   </div>
                   <div>
                     <span className="text-slate-400 block mb-1">هزینه تسویه شده:</span>
@@ -842,7 +844,9 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                       </div>
                       <div className="flex justify-between">
                         <span>شماره تماس:</span>
-                        <strong className="text-slate-800 font-mono">{req.customerPhone}</strong>
+                        <strong className="text-slate-800 font-mono inline-block" dir="ltr" style={{ unicodeBidi: 'isolate' }}>
+                          {formatPhoneNumber(req.customerPhone)}
+                        </strong>
                       </div>
                       <div className="flex justify-between">
                         <span>مبلغ تسویه:</span>

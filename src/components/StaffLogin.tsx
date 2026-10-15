@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { User } from '../types.js';
 import { setToken } from '../utils/api.js';
+import { formatPhoneNumber } from '../utils/jalali.js';
 
 interface StaffLoginProps {
   onLoginSuccess: (user: User) => void;
@@ -156,9 +157,17 @@ export default function StaffLogin({ onLoginSuccess, onBackToSite }: StaffLoginP
                 {step === 'phone' ? 'ورود کارکنان به پنل مدیریت' : 'تایید شماره مدیریتی'}
               </h2>
               <p className="text-[11px] text-slate-400 font-medium">
-                {step === 'phone'
-                  ? 'رمز یکبار مصرف به شماره مدیریتی شما پیامک می‌شود'
-                  : `کد ۵ رقمی ارسال‌شده به ${phoneNumber} را وارد کنید`}
+                {step === 'phone' ? (
+                  'رمز یکبار مصرف به شماره مدیریتی شما پیامک می‌شود'
+                ) : (
+                  <span>
+                    کد ۵ رقمی ارسال‌شده به{' '}
+                    <span dir="ltr" className="font-bold font-mono text-slate-200 inline-block" style={{ unicodeBidi: 'isolate' }}>
+                      {formatPhoneNumber(phoneNumber)}
+                    </span>{' '}
+                    را وارد کنید
+                  </span>
+                )}
               </p>
             </div>
 

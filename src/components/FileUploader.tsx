@@ -13,13 +13,22 @@ interface FileUploaderProps {
   label: string;
   requiredDocName: string;
   onFileUploaded: (file: UploadedFileInfo) => void;
-  allowedTypes?: string[]; // e.g. ['pdf', 'jpg', 'png', 'zip']
+  onUploadStart?: () => void;
+  onUploadEnd?: (success: boolean) => void;
+  allowedTypes?: string[]; // e.g. ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'zip']
   key?: React.Key;
 }
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
 
-export default function FileUploader({ label, requiredDocName, onFileUploaded, allowedTypes = ['pdf', 'jpg', 'png', 'zip'] }: FileUploaderProps) {
+export default function FileUploader({
+  label,
+  requiredDocName,
+  onFileUploaded,
+  onUploadStart,
+  onUploadEnd,
+  allowedTypes = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'zip']
+}: FileUploaderProps) {
   const [dragActive, setDragActive] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [fileDetails, setFileDetails] = useState<{ name: string; size: string; type: string } | null>(null);
@@ -53,6 +62,7 @@ export default function FileUploader({ label, requiredDocName, onFileUploaded, a
     const sizeInMB = (file.size / (1024 * 1024)).toFixed(1) + ' MB';
     setFileDetails({ name: file.name, size: sizeInMB, type: file.type });
     setUploadProgress(0);
+    onUploadStart?.();
 
     // Real upload via XHR so we get native progress events
     const formData = new FormData();
@@ -74,6 +84,7 @@ export default function FileUploader({ label, requiredDocName, onFileUploaded, a
         const data = JSON.parse(xhr.responseText);
         if (xhr.status >= 200 && xhr.status < 300 && data.success && data.url) {
           setUploadProgress(100);
+          onUploadEnd?.(true);
           onFileUploaded({
             name: data.fileName || file.name,
             url: data.url,
@@ -83,11 +94,13 @@ export default function FileUploader({ label, requiredDocName, onFileUploaded, a
         } else {
           setFileDetails(null);
           setUploadProgress(null);
+          onUploadEnd?.(false);
           setError(data.error || 'خطا در بارگذاری فایل. لطفاً مجدداً تلاش کنید.');
         }
       } catch {
         setFileDetails(null);
         setUploadProgress(null);
+        onUploadEnd?.(false);
         setError('پاسخ نامعتبر از سرور هنگام بارگذاری فایل.');
       }
     };
@@ -95,6 +108,7 @@ export default function FileUploader({ label, requiredDocName, onFileUploaded, a
     xhr.onerror = () => {
       setFileDetails(null);
       setUploadProgress(null);
+      onUploadEnd?.(false);
       setError('ارتباط با سرور هنگام بارگذاری فایل برقرار نشد.');
     };
 
@@ -127,7 +141,9 @@ export default function FileUploader({ label, requiredDocName, onFileUploaded, a
     setFileDetails(null);
     setUploadProgress(null);
     setError(null);
+    onUploadEnd?.(false);
   };
+
 
   const getFileIcon = (type: string) => {
     if (type.includes('image')) return <ImageIcon className="w-8 h-8 text-[#9c27b0]" />;
