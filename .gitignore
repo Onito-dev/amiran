@@ -15,3 +15,9 @@ firebase-applet-config.json
 
 # Embedded postgres data (local dev database)
 .pgdata*/
+
+.next/
+*.tsbuildinfo
+
+__pycache__/
+*.pyc

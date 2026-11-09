@@ -31,7 +31,6 @@ function getAI() {
 }
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: "50mb" }));
 
@@ -1009,7 +1008,7 @@ app.get("/api/v1/track/:code", rateLimiter(20, 60000), async (req, res) => {
 
   try {
     const rows = await db.select().from(serviceRequests).where(eq(serviceRequests.trackingCode, code));
-    let target = rows[0];
+    let target: (typeof rows)[number] | undefined = rows[0];
 
     if (!target) {
       // Fallback: match codes regardless of the casing they were stored with
@@ -1145,7 +1144,7 @@ app.post("/api/v1/requests", authenticate, async (req, res) => {
 
   try {
     let serviceList = await db.select().from(services).where(eq(services.id, serviceId));
-    let service = serviceList[0];
+    let service: (typeof serviceList)[number] | undefined = serviceList[0];
     if (!service) {
       const allServices = await db.select().from(services);
       service = allServices.find((s) => s.id === serviceId || s.title === serviceId);
@@ -2543,50 +2542,3 @@ app.get("/api/v1/notifications/:userId", authenticate, async (req, res) => {
 });
 
 export default app;
-
-// Vite Middleware & SPA serving
-async function startServer() {
-  if (process.env.NODE_ENV !== "production") {
-    // Imported lazily: Vite is a build/dev-only tool, so the production bundle
-    // must not require() it at startup (keeps the runtime image small).
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), "dist");
-    // The compiled server bundle lives inside dist/, so never serve it (nor its
-    // sourcemap) as a static asset — that would expose the whole backend source.
-    app.use((req, res, next) => {
-      if (/\.(cjs|map)$/i.test(req.path)) return res.status(404).end();
-      next();
-    });
-    app.use(express.static(distPath));
-    app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
-    });
-  }
-
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://0.0.0.0:${PORT}`);
-  });
-}
-
-// One-shot database bootstrap: creates all tables and inserts seed data, then exits.
-// Local: `npm run db:init`   Container: `node dist/server.cjs --db-init`
-// Safe to run repeatedly (idempotent — existing rows are never duplicated).
-if (process.argv.includes("--db-init")) {
-  initDatabaseIfNeeded()
-    .then(() => {
-      console.log("Database initialization complete.");
-      process.exit(0);
-    })
-    .catch((err) => {
-      console.error("Database initialization failed:", err);
-      process.exit(1);
-    });
-} else if (!process.env.VERCEL) {
-  startServer();
-}

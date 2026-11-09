@@ -1,32 +1,22 @@
 # syntax=docker/dockerfile:1
-# Amirant — production container (Coolify-compatible)
-# Build: npm run build  → dist/ (frontend) + dist/server.cjs (API server)
-# Run:   node dist/server.cjs  (listens on $PORT, default 3000)
-
 FROM node:22-alpine AS builder
 WORKDIR /app
-
 COPY package.json package-lock.json ./
-# The cache mount keeps downloaded tarballs across deploys, so an evicted layer
-# cache no longer means re-downloading ~380 packages from the registry.
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci --no-audit --no-fund --prefer-offline
-
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY . .
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_STANDALONE=1
 RUN npm run build
 
-FROM node:22-alpine
+FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-
-COPY package.json package-lock.json ./
-# Runtime deps only. React/Vite/Tailwind/TypeScript are bundled into dist/ at
-# build time, so this installs a few dozen packages instead of ~366.
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci --omit=dev --no-audit --no-fund --prefer-offline
-
-COPY --from=builder /app/dist ./dist
-
-# PORT is provided by Coolify at runtime; dotenv loads .env if present
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3000
+COPY --from=builder --chown=node:node /app/.next/standalone ./
+COPY --from=builder --chown=node:node /app/.next/static ./.next/static
+COPY --from=builder --chown=node:node /app/public ./public
+USER node
 EXPOSE 3000
-CMD ["node", "dist/server.cjs"]
+CMD ["node", "server.js"]

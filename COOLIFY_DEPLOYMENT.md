@@ -54,24 +54,15 @@
 وارد می‌کند (idempotent — چیزی تکرار نمی‌شود). اما اگر خطایی رخ دهد قبلاً بی‌صدا نادیده گرفته می‌شد؛
 حالا خطاها لاگ و ریتری می‌شوند.
 
-برای ساخت دستی و مطمئن جداول + seed، یک‌بار این دستور را اجرا کنید (در محیطی که `DATABASE_URL`
-ست است، مثل داخل کانتینر Coolify یا ترمینال خودتان):
+برای ساخت دستی جداول از محیط توسعه، با `DATABASE_URL` صحیح اجرا کنید:
 
 ```bash
-npm run db:init          # لوکال (tsx)
-node dist/server.cjs --db-init   # داخل کانتینر، بعد از build
+npm run db:init
 ```
 
-خروجی موفق:
-
-```
-[db] Connecting to PostgreSQL via DATABASE_URL → <host>:5432/<db> (ssl: off)
-PostgreSQL database verified and seeded successfully!
-Database initialization complete.
-```
-
-راه سریع برای اجرای آن داخل کانتینر Coolify: تب **Terminal** سرویس اپ را باز کنید و
-`node dist/server.cjs --db-init` را بزنید، یا در قسمت Deploy Hook / Start Command موقتاً از آن استفاده کنید.
+کانتینر جدید با خروجی Next.js standalone و دستور `node server.js` اجرا می‌شود.
+در کانتینر، اولین درخواست `/api/v1/services` آماده‌سازی خودکار جدول‌ها را انجام می‌دهد؛
+فرمان قدیمی `dist/server.cjs` حذف شده است. پورت داخلی همچنان ۳۰۰۰ است.
 
 نکته: در محیط لوکال می‌توانید دیتابیس تست را با `npm run dev:db` بالا بیاورید. اگر پورت 5432
 اشغال است: `PGPORT=5433 npm run dev:db` و سپس `DATABASE_URL=postgres://postgres:postgres@localhost:5433/amirant npm run db:init`.

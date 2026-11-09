@@ -1,4 +1,4 @@
-# Build context hygiene — without this, `COPY . .` ships whatever sits in the
+# Build context hygiene â€” without this, `COPY . .` ships whatever sits in the
 # working tree (a whole node_modules of the *host* platform, the local Postgres
 # data dir, .env secrets, previous build output) into the image and into the
 # build cache key, making every deploy slow and the image wrong.
@@ -21,3 +21,9 @@ docker-compose*
 .vscode
 .idea
 .DS_Store
+
+.next/
+*.tsbuildinfo
+
+.agents
+design-system

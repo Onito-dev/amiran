@@ -7,10 +7,11 @@
 
 ## استک
 
-React 19 + Vite (SPA) · Tailwind CSS 4 · Express 4 · Drizzle ORM · PostgreSQL
+Next.js 16 (App Router) · React 19 · Tailwind CSS 4 (PostCSS) · Express 4 · Drizzle ORM · PostgreSQL
 
-بک‌اند یک پروسهٔ Express است (`server.ts`) که هم API را سرو می‌کند و هم باندل فرانت‌اند را
-تحویل می‌دهد. جزئیات کامل در [`architecture_docs.md`](./architecture_docs.md).
+صفحه‌های `/` و `/admin` در `src/app` قرار دارند. Next.js صفحه‌ها و فایل‌های استاتیک را سرو می‌کند؛
+API موجود Express در `server.ts` از طریق `src/pages/api/[...path].ts` اجرا می‌شود.
+پردازش JSON و آپلود multipart همچنان در Express انجام می‌شود. جزئیات کامل در [`architecture_docs.md`](./architecture_docs.md).
 
 ---
 
@@ -88,10 +89,10 @@ node scripts/mock-otp-gateway.mjs 3900
 
 | دستور | کار |
 | :--- | :--- |
-| `npm run dev` | سرور توسعه (API + فرانت‌اند با HMR) |
+| `npm run dev` | سرور توسعه Next.js (صفحه‌ها + API با HMR) |
 | `npm run dev:db` | پستگرس جاسازی‌شدهٔ محلی |
 | `npm run db:init` | ساخت جدول‌ها و داده‌های اولیه |
-| `npm run build` | بیلد تولید: `dist/` (فرانت) + `dist/server.cjs` (API) |
+| `npm run build` | بیلد تولید Next.js در `.next/` و خروجی Docker در `.next/standalone/` |
 | `npm start` | اجرای بیلد تولید |
 | `npm run lint` | بررسی تایپ‌ها (`tsc --noEmit`) |
 | `npm run db:push` | اعمال اسکیما با drizzle-kit |
@@ -129,3 +130,54 @@ node scripts/mock-otp-gateway.mjs 3900
 | [`architecture_docs.md`](./architecture_docs.md) | معماری، ERD، ساختار API، تصمیمات و ریسک‌ها |
 | [`COOLIFY_DEPLOYMENT.md`](./COOLIFY_DEPLOYMENT.md) | استقرار کانتینری + گیت‌وی پیامک |
 | [`VERCEL_DEPLOYMENT.md`](./VERCEL_DEPLOYMENT.md) | استقرار سرورلس + Neon |
+
+
+## مهارت UI/UX و طراحی صفحه اصلی
+
+مهارت **UI/UX Pro Max** در `.agents/skills/ui-ux-pro-max` داخل همین پروژه نصب شده و از نوبت بعدی در دسترس است.
+دستورهای پروژه در `AGENTS.md` و تصمیم‌های طراحی در `design-system/amirant/MASTER.md` ثبت شده‌اند.
+
+```bash
+python .agents/skills/ui-ux-pro-max/scripts/search.py "administrative services trustworthy" --design-system -p Amirant
+```
+
+صفحهٔ اصلی در `src/components/LandingPage.tsx` و استایل آن در `src/home.css` است.
+سربرگ واکنش‌گرا، جستجوی متصل به کاتالوگ، دسته‌بندی خدمات واقعی، پیگیری مهمان، مراحل انجام و پرسش‌های متداول را شامل می‌شود.
+مسیرها اکنون صفحه‌های مستقل Next.js هستند:
+
+| صفحه | مسیر |
+| --- | --- |
+| صفحه اصلی | `/` |
+| فهرست خدمات | `/services` |
+| جزئیات خدمت | `/services/[slug]` |
+| ثبت درخواست | `/services/[slug]/request` |
+| پیگیری عمومی | `/tracking` |
+| کارتابل مشتری | `/dashboard` |
+| کارکنان | `/admin` |
+
+نمونه: `/services/company-registration` و `/services/fuel-card`.
+شناسه‌های قدیمی مثل `/services/srv_company_reg` با ۳۰۸ به slug اصلی هدایت می‌شوند و خدمت نامعتبر ۴۰۴ است.
+فیلترها و صفحه‌بندی کاتالوگ در URL نگه داشته می‌شوند: `q`، `category`، `sort`، `view` و `page`.
+هر صفحه ۶ خدمت دارد؛ تغییر جستجو، دسته یا ترتیب، شمارهٔ صفحه را به اول برمی‌گرداند.
+صفحهٔ درخواست و کارتابل برای مهمان پیام ورود نمایش می‌دهند و پس از ورود همان مسیر را حفظ می‌کنند.
+
+رنگ اصلی صفحهٔ جدید همان `#9c27b0` قبلی است. معرفی کوتاه شده و خدمات بلافاصله پس از آن می‌آیند؛
+در موبایل تصویر تزئینی و متن‌های تکراری حذف شده‌اند تا کارت‌ها در نخستین نمای صفحه دیده شوند.
+
+## اجرای تولید
+
+```bash
+npm run lint
+npm run build
+npm start
+```
+
+برای Docker/Coolify از `Dockerfile` فعلی استفاده کنید: Next.js standalone با `node server.js` اجرا می‌شود.
+برای Vercel، Framework Preset را **Next.js** قرار دهید و Output Directory را دستی روی `dist` تنظیم نکنید.
+متغیرهای دیتابیس، پیامک و درگاه پرداخت مطابق `.env.example` در زمان اجرا لازم‌اند.
+ساخت صفحهٔ عمومی نیازی به اتصال دیتابیس ندارد؛ دریافت خدمات و عملیات کاربری به PostgreSQL نیاز دارند.
+
+نکتهٔ محیط محلی ویندوز: به علت کمبود فضای D، پوشهٔ `node_modules` این نشست با junction به فضای کاری مجاز روی C متصل شده است.
+این مسیر در تنظیمات یا lockfile ثبت نشده است. در نصب عادی، `npm ci` وابستگی‌ها را در همین پروژه می‌سازد.
+خروجی standalone فقط با `NEXT_STANDALONE=1` فعال می‌شود؛ Dockerfile این مقدار را هنگام ساخت تنظیم می‌کند.
+ساخت عادی با `npm run build` برای اجرای `npm start` است.

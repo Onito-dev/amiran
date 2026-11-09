@@ -31,15 +31,17 @@
 1. پروژه را روی **GitHub** خود Push کنید.
 2. وارد پنل [Vercel](https://vercel.com) شوید و روی **Add New > Project** کلیک کنید.
 3. ریپازیتوری مربوطه در GitHub را انتخاب و Import کنید.
-4. در بخش **Environment Variables** در Vercel متغیرهای زیر را اضافه کنید:
+4. Framework Preset را **Next.js** قرار دهید. Build Command برابر `npm run build` است؛ Output Directory را به پیش‌فرض Next.js برگردانید. بازنویسی SPA یا خروجی `dist` لازم نیست.
+5. در بخش **Environment Variables** در Vercel متغیرهای زیر را اضافه کنید:
    - `DATABASE_URL`: لینک اتصال Neon شما
    - `GEMINI_API_KEY`: کلید اختصاصی Gemini API (در صورت نیاز)
-5. روی دکمه **Deploy** کلیک کنید.
+6. روی دکمه **Deploy** کلیک کنید.
 
 ---
 
 ## فایل‌های پیکربندی ایجاد شده در پروژه:
-- `vercel.json`: جهت مسیریابی خودکار APIهای `/api/*` و فرانت‌اند React SPA
-- `/api/index.ts`: نقطه ورود توابع Serverless برای Express در Vercel
+- `vercel.json`: تشخیص فریم‌ورک Next.js
+- `src/pages/api/[...path].ts`: آداپتور API برای Express؛ JSON و multipart در Express پردازش می‌شوند.
+- `src/app`: صفحه‌های عمومی، مدیریت و metadata
 - `src/db/index.ts`: پشتیبانی هوشمند از SSL و اتصال متمرکز `DATABASE_URL`
 - `src/db/drizzle.config.ts`: پشتیبانی دایرکت از Drizzle Kit جهت همگام‌سازی دیتابیس

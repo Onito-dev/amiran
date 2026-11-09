@@ -13,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Override with PGPORT / PGDATA_DIR when 5432 or the default dir is taken
 // (e.g. another local Postgres already running).
 const PORT = Number(process.env.PGPORT) || 5432;
-const dataDir = path.join(__dirname, "..", process.env.PGDATA_DIR || ".pgdata");
+const dataDir = path.resolve(__dirname, "..", process.env.PGDATA_DIR || ".pgdata");
 
 async function main() {
   if (!fs.existsSync(dataDir)) {

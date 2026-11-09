@@ -854,7 +854,7 @@ export default function DashboardUser({
                           <span className="text-rose-700 font-bold bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
                             مسترد شده به کیف پول
                           </span>
-                        ) : selectedReq.invoice?.paid || selectedReq.status !== 'pending' ? (
+                        ) : selectedReq.invoice?.status === 'paid' ? (
                           <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                             پرداخت قطعی و تایید شده
                           </span>

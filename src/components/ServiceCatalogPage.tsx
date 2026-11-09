@@ -1,4 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useMemo, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { getServicePath } from '../utils/serviceRoutes';
 import { Service } from '../types.js';
 import { 
   LayoutGrid, List, Search, ArrowRight, Clock, 
@@ -9,6 +12,10 @@ import { getServiceIcon } from '../utils/serviceIcons.js';
 import { formatPrice, formatNumber } from '../utils/jalali.js';
 
 interface ServiceCatalogPageProps {
+  initialSearch?: string;
+  loading?: boolean;
+  error?: boolean;
+  onRetry?: () => void;
   services: Service[];
   categories: string[];
   onSelectService: (service: Service) => void;
@@ -22,6 +29,10 @@ type SortOption = 'default' | 'price-asc' | 'price-desc' | 'days-asc' | 'days-de
 type ViewMode = 'grid' | 'list';
 
 export default function ServiceCatalogPage({
+  initialSearch = '',
+  loading = false,
+  error = false,
+  onRetry,
   services,
   categories,
   onSelectService,
@@ -30,10 +41,27 @@ export default function ServiceCatalogPage({
   isLoggedIn,
   onOpenAuth
 }: ServiceCatalogPageProps) {
-  const [selectedCategory, setSelectedCategory] = useState<string>('همه');
-  const [searchTerm, setSearchTerm] = useState<string>('');
-  const [sortBy, setSortBy] = useState<SortOption>('default');
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const params = useSearchParams();
+  const selectedCategory = params?.get('category') || 'همه';
+  const queryFromUrl = params ? (params.get('q') || '') : initialSearch;
+  const [searchTerm, setSearchInput] = useState(queryFromUrl);
+  useEffect(() => setSearchInput(queryFromUrl), [queryFromUrl]);
+  const sorts = ['default', 'price-asc', 'price-desc', 'days-asc', 'days-desc', 'alphabetical'];
+  const sortBy = (sorts.includes(params?.get('sort') || '') ? params?.get('sort') : 'default') as SortOption;
+  const viewMode: ViewMode = params?.get('view') === 'list' ? 'list' : 'grid';
+  const rawPage = params?.get('page') || '1';
+  const requestedPage = /^[1-9]\d*$/.test(rawPage) ? Math.min(Number(rawPage), Number.MAX_SAFE_INTEGER) : 1;
+  function updateFilters(changes: Record<string, string>, replace = false) {
+    const next = new URLSearchParams(window.location.search);
+    Object.entries(changes).forEach(([key, value]) => value ? next.set(key, value) : next.delete(key));
+    const url = `/services${next.size ? `?${next}` : ''}`;
+    if (replace) window.history.replaceState(null, '', url);
+    else window.history.pushState(null, '', url);
+  }
+  const setSelectedCategory = (value: string) => updateFilters({ category: value === 'همه' ? '' : value, page: '' });
+  const setSearchTerm = (value: string) => { setSearchInput(value); updateFilters({ q: value, page: '' }, true); };
+  const setSortBy = (value: SortOption) => updateFilters({ sort: value === 'default' ? '' : value, page: '' });
+  const setViewMode = (value: ViewMode) => updateFilters({ view: value === 'grid' ? '' : value });
 
   // Explicit icon map (bundle-friendly)
   const renderIcon = (iconName: string, className = "w-6 h-6") => {
@@ -72,6 +100,21 @@ export default function ServiceCatalogPage({
       }
     });
   }, [services, selectedCategory, searchTerm, sortBy]);
+
+  const pageSize = 6;
+  const totalPages = Math.max(1, Math.ceil(filteredAndSortedServices.length / pageSize));
+  const currentPage = Math.min(requestedPage, totalPages);
+  const paginatedServices = filteredAndSortedServices.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  useEffect(() => {
+    if (!loading && (requestedPage !== currentPage || rawPage !== String(requestedPage))) {
+      updateFilters({ page: currentPage === 1 ? '' : String(currentPage) }, true);
+    }
+  }, [loading, requestedPage, currentPage, rawPage]);
+  function pageHref(page: number) {
+    const next = new URLSearchParams(params?.toString());
+    if (page === 1) next.delete('page'); else next.set('page', String(page));
+    return `/services${next.size ? `?${next}` : ''}#catalog-results`;
+  }
 
   // Average turnaround across the active catalog — computed from real service
   // data instead of a hardcoded claim.
@@ -181,7 +224,7 @@ export default function ServiceCatalogPage({
         </div>
       </div>
 
-      {/* 2. Main Catalog Body with Controls & Filter Bar */}
+      {/* 2. Main Catalog Body with Controls & Filter Bar */}<span id="catalog-results" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-6">
         
         {/* Floating Search & Filter Toolbar */}
@@ -192,6 +235,7 @@ export default function ServiceCatalogPage({
             <div className="relative flex-1">
               <input
                 type="text"
+                aria-label="جستجوی خدمات"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="جستجو در عنوان، شرح خدمت یا مدارک مورد نیاز (مثلاً: کارت سوخت، سجام، مالیات، ثبت شرکت...)"
@@ -217,6 +261,7 @@ export default function ServiceCatalogPage({
                 <ArrowUpDown className="w-3.5 h-3.5 text-[#9c27b0] shrink-0" />
                 <span className="text-slate-400 text-[11px] hidden sm:inline">مرتب‌سازی:</span>
                 <select
+                  aria-label="مرتب‌سازی خدمات"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
                   className="bg-transparent outline-none cursor-pointer font-bold text-slate-800 text-xs"
@@ -309,8 +354,7 @@ export default function ServiceCatalogPage({
           {(selectedCategory !== 'همه' || searchTerm) && (
             <button
               onClick={() => {
-                setSelectedCategory('همه');
-                setSearchTerm('');
+                setSearchInput(''); updateFilters({ category: '', q: '', page: '' });
               }}
               className="text-[#9c27b0] hover:underline cursor-pointer flex items-center gap-1"
             >
@@ -321,7 +365,7 @@ export default function ServiceCatalogPage({
         </div>
 
         {/* 3. Services Listing */}
-        {filteredAndSortedServices.length === 0 ? (
+        {loading ? <div role="status" className="py-16 text-center text-purple-800">در حال دریافت خدمات…</div> : error ? <div role="status" className="py-16 text-center space-y-4"><p>دریافت خدمات ممکن نشد.</p><button className="primary-button" onClick={onRetry}>تلاش دوباره</button></div> : filteredAndSortedServices.length === 0 ? (
           <div className="text-center py-20 bg-white rounded-3xl border border-slate-200/80 space-y-4 shadow-2xs my-4">
             <div className="w-16 h-16 bg-purple-50 text-[#9c27b0] rounded-2xl flex items-center justify-center mx-auto border border-purple-100">
               <Search className="w-8 h-8" />
@@ -332,8 +376,7 @@ export default function ServiceCatalogPage({
             </p>
             <button
               onClick={() => {
-                setSelectedCategory('همه');
-                setSearchTerm('');
+                setSearchInput(''); updateFilters({ category: '', q: '', page: '' });
               }}
               className="px-5 py-2.5 bg-[#9c27b0] hover:bg-purple-800 text-white text-xs font-black rounded-xl shadow-md transition-all cursor-pointer inline-flex items-center gap-1.5"
             >
@@ -344,7 +387,7 @@ export default function ServiceCatalogPage({
         ) : viewMode === 'grid' ? (
           /* GRID VIEW */
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-2">
-            {filteredAndSortedServices.map((service) => (
+            {paginatedServices.map((service) => (
               <div
                 key={service.id}
                 className="bg-white rounded-3xl p-6 border border-slate-200/80 hover:border-purple-300 transition-all duration-300 hover:shadow-xl hover:-translate-y-1 flex flex-col justify-between group"
@@ -413,21 +456,17 @@ export default function ServiceCatalogPage({
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => handleActionClick(service, false)}
+                    <Link href={getServicePath(service)}
                       className="py-2.5 px-3 bg-purple-50 hover:bg-purple-100 text-[#9c27b0] text-xs font-black rounded-xl transition-all cursor-pointer text-center"
                     >
                       شرایط و مدارک
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleActionClick(service, true)}
+                    </Link>
+                    <Link href={`${getServicePath(service)}/request`}
                       className="py-2.5 px-3 bg-[#9c27b0] hover:bg-purple-800 text-white text-xs font-black rounded-xl shadow-xs transition-all cursor-pointer text-center flex items-center justify-center gap-1"
                     >
                       <span>شروع درخواست</span>
                       <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
+                    </Link>
                   </div>
                 </div>
               </div>
@@ -436,7 +475,7 @@ export default function ServiceCatalogPage({
         ) : (
           /* DETAILED LIST VIEW */
           <div className="space-y-4 pt-2">
-            {filteredAndSortedServices.map((service) => (
+            {paginatedServices.map((service) => (
               <div
                 key={service.id}
                 className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 hover:border-purple-300 transition-all duration-200 hover:shadow-md flex flex-col md:flex-row md:items-center justify-between gap-5 group"
@@ -489,27 +528,30 @@ export default function ServiceCatalogPage({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleActionClick(service, false)}
+                    <Link href={getServicePath(service)}
                       className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition-all cursor-pointer"
                     >
                       شرایط و مدارک
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleActionClick(service, true)}
+                    </Link>
+                    <Link href={`${getServicePath(service)}/request`}
                       className="px-4 py-2 bg-[#9c27b0] hover:bg-purple-800 text-white text-xs font-black rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1"
                     >
                       <span>شروع فرآیند</span>
                       <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
+                    </Link>
                   </div>
                 </div>
               </div>
             ))}
           </div>
         )}
+
+        {!loading && !error && filteredAndSortedServices.length > 0 && <nav className="catalog-pagination" aria-label="صفحه‌بندی خدمات">
+          <p aria-live="polite">نمایش {formatNumber((currentPage - 1) * pageSize + 1)} تا {formatNumber(Math.min(currentPage * pageSize, filteredAndSortedServices.length))} از {formatNumber(filteredAndSortedServices.length)} خدمت</p>
+          <div>{currentPage > 1 ? <Link href={pageHref(currentPage - 1)}>قبلی</Link> : <span aria-disabled="true">قبلی</span>}
+          {Array.from({ length: totalPages }, (_, i) => i + 1).filter(page => page === 1 || page === totalPages || Math.abs(page - currentPage) <= 1).map((page, index, pages) => <React.Fragment key={page}>{index > 0 && page - pages[index - 1] > 1 && <span>…</span>}<Link href={pageHref(page)} aria-current={page === currentPage ? 'page' : undefined}>{formatNumber(page)}</Link></React.Fragment>)}
+          {currentPage < totalPages ? <Link href={pageHref(currentPage + 1)}>بعدی</Link> : <span aria-disabled="true">بعدی</span>}</div>
+        </nav>}
 
         {/* 4. Support & Custom Request Banner */}
         <div className="mt-14 bg-gradient-to-r from-purple-50 via-slate-50 to-purple-50 border border-purple-200/70 rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
@@ -543,6 +585,7 @@ export default function ServiceCatalogPage({
             </button>
           </div>
         </div>
+
 
       </div>
 

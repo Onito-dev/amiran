@@ -3,67 +3,36 @@
 این سند معماری **پياده‌سازی‌شدهٔ** پلتفرم خدمات اداری و ثبتی امیرانت را توصیف می‌کند.
 هرچه در این سند آمده از خود کد استخراج شده است؛ اگر با کد اختلاف داشت، **کد مرجع است**.
 
-> ⚠️ **توجه:** نسخهٔ پیشین این سند معماری «Next.js 15 + Django 5 + Celery + Redis + Nginx» را
-> توصیف می‌کرد. آن طرح هرگز پیاده‌سازی نشد و هیچ‌کدام از آن اجزا در مخزن وجود ندارد.
-> این سند با استک واقعی جایگزین شد تا توسعه‌دهندگان بعدی (و ابزارهای خودکار) گمراه نشوند.
-> جزئیات مسیرهای بررسی‌شده و ردشده در بخش ۶ آمده است.
+## ۱. معماری نرم‌افزار پس از مهاجرت به Next.js
 
----
+یک اپلیکیشن Next.js 16 با React 19 و Tailwind CSS 4 (PostCSS)، روی Node.js اجرا می‌شود.
+صفحهٔ عمومی و پنل کارکنان در App Router قرار دارند. بک‌اند Express در `server.ts`
+فقط یک app صادر می‌کند و خودش پورت یا Vite middleware راه‌اندازی نمی‌کند.
 
-## ۱. معماری نرم‌افزار (Software Architecture)
-
-معماری واقعی یک **تک‌اپلیکیشن Node.js** است: یک پروسهٔ Express که هم API را سرو می‌کند و هم
-باندل‌شدهٔ فرانت‌اند را تحویل می‌دهد.
-
-### استک فعلی
-
-| لایه | فناوری | نسخه |
-| :--- | :--- | :--- |
-| فرانت‌اند | React + Vite (SPA، بدون SSR) | React `19.0.1` · Vite `6.2.3` |
-| استایل | Tailwind CSS (پلاگین Vite) | `4.1.14` |
-| آیکون و پویانمایی | lucide-react · Motion | `0.546` · `12.23` |
-| بک‌اند | Express 4 در یک فایل واحد (`server.ts`) | `4.21.2` |
-| ORM | Drizzle ORM + `node-postgres` | `0.45.2` · `pg 8.22` |
-| پایگاه داده | PostgreSQL | — |
-| آپلود فایل | `multer` (حافظه) → ستون `bytea` | `2.3.0` |
-| پیامک | IPPanel Edge Pattern API **یا** گیت‌وی مرکزی OTP | — |
-| پرداخت | زرین‌پال نسخهٔ ۴ (درگاه REST) | — |
-| هوش مصنوعی (اختیاری) | `@google/genai` | `2.4.0` |
-| بیلد | `vite build` + `esbuild` → `dist/server.cjs` | esbuild `0.25` |
-| زبان | TypeScript | `5.8` |
-
-### توپولوژی اجرا
-
-پروسهٔ واحد Express روی پورت `$PORT` (پیش‌فرض `3000`) گوش می‌دهد:
-
-```
-                     ┌────────────────────────────────────────┐
-   مرورگر  ────────► │  Express (server.ts)                   │
-                     │                                        │
-                     │  /api/v1/*   →  API + احراز هویت        │
-                     │  /admin      →  SPA (پوستهٔ HTML)      │
-                     │  /*          →  SPA + فایل‌های dist/   │
-                     └───────────────┬────────────────────────┘
-                                     │
-                                     ▼
-                        ┌────────────────────────┐
-                        │      PostgreSQL        │
-                        │  ۸ جدول (بخش ۲)       │
-                        └────────────────────────┘
+```text
+Browser → Next.js
+           /          → src/app/page.tsx
+           /services  → src/app/services/page.tsx
+           /services/[slug] → service detail and canonical metadata
+           /services/[slug]/request → request wizard / login gate
+           /tracking  → public tracking
+           /dashboard → customer dashboard
+           /admin     → src/app/admin/page.tsx
+           /api/v1/*  → src/pages/api/[...path].ts → Express → Drizzle → PostgreSQL
+           /_next/*   → generated assets
 ```
 
-دو بستر استقرار پشتیبانی می‌شود (هر دو از یک بیلد استفاده می‌کنند):
+متادیتا، زبان فارسی، راست‌چین و فونت در `src/app/layout.tsx` قرار دارند.
+پوستهٔ تعاملی `src/App.tsx` جریان‌های موجود ثبت درخواست و کارتابل را نگه می‌دارد؛
+مسیریابی کاتالوگ، جزئیات، ثبت درخواست، پیگیری و کارتابل با مسیرهای مستقل Next.js انجام می‌شود؛ وضعیت فیلترها و شمارهٔ صفحه در query string نگه داشته می‌شود.
+صفحهٔ اصلی با حفظ بنفش قبلی و اولویت دسترسی سریع به خدمات در `LandingPage.tsx` بازطراحی شده و خدمات، هزینه‌ها و پیگیری از API واقعی می‌آیند.
 
-1. **کانتینر دائمی (Coolify / Docker)** — `Dockerfile` → `node dist/server.cjs`؛ یک پروسهٔ
-   همیشه‌روشن، پس Pool اتصال یک‌بار ساخته می‌شود و ارزان است. **این حالت پیشنهادی است.**
-2. **سرورلس (Vercel)** — `vercel.json` درخواست‌های `/api/*` را به `api/index.ts` می‌فرستد که
-   همان `dist/server.cjs` را بالا می‌آورد. در این حالت هر نمونهٔ تابع Pool خودش را می‌سازد و
-   باید به سقف اتصال پستگرس توجه کرد (بخش ۶).
-
-تفاوت مهم در حالت توسعه: `server.ts` در حالت غیر production یک نمونهٔ Vite middleware را به‌جای
-فایل‌های استاتیک سوار می‌کند تا HMR کار کند (`createViteServer`).
-
----
+- توسعه: `next dev --webpack`؛ ساخت: `next build --webpack`؛ اجرا: `next start`.
+- Docker/Coolify: خروجی `.next/standalone` با `node server.js` اجرا می‌شود.
+- Vercel: فریم‌ورک Next.js، بدون آداپتور دستی `api/index.ts` یا rewrite به `index.html`.
+- API Node runtime دارد؛ parsing توسط Express حفظ شده تا multer و آپلود فایل کار کنند.
+- `npm run db:init` از `scripts/init-db.ts` استفاده می‌کند. آماده‌سازی خودکار دیتابیس در اولین درخواست API هم حفظ شده است.
+- احراز هویت، نقش‌ها، فایل‌های محافظت‌شده، OTP و پرداخت همچنان در Express هستند.
 
 ## ۲. مدل داده (ERD — مطابق `src/db/schema.ts`)
 
@@ -167,43 +136,25 @@
 
 ## ۳. ساختار واقعی پروژه
 
-```
-.
-├── server.ts                 # کل بک‌اند: میدل‌ورها، ۳۰ اندپوینت، ارسال پیامک، زرین‌پال
-├── api/index.ts              # آداپتور Vercel: dist/server.cjs را بار می‌کند
-├── index.html                # پوستهٔ HTML (متا، OG، JSON-LD، فونت وزیرمتن)
-├── vercel.json               # روتینگ سرورلس + بازنویسی /api/* و SPA
-├── Dockerfile                # تصویر تولید برای Coolify
-├── init.sql                  # اسکیمای مرجع SQL (ساخت جدول‌ها + seed)
-├── src/
-│   ├── main.tsx              # نقطهٔ ورود React
-│   ├── App.tsx               # مسیریابی دستی SPA + چیدمان + وضعیت سراسری
-│   ├── types.ts              # تایپ‌های مشترک دامنه
-│   ├── index.css             # Tailwind v4 (@theme) + کیفریم‌های سفارشی
-│   ├── otp-gateway.ts        # کلاینت گیت‌وی مرکزی OTP/SMS
-│   ├── db.json               # داده‌های اولیه (seed)
-│   ├── components/           # ۱۶ کامپوننت صفحه/بخش
-│   ├── db/
-│   │   ├── index.ts          # ساخت Pool (تشخیص SSL و منبع اتصال)
-│   │   ├── schema.ts         # تعریف ۸ جدول Drizzle
-│   │   ├── init.ts           # ساخت جدول‌ها + seed
-│   │   └── drizzle.config.ts
-│   └── utils/                # api.ts · jalali.ts · zarinpal.ts · serviceIcons.ts
-├── scripts/
-│   ├── dev-db.mjs            # پستگرس جاسازی‌شده برای توسعهٔ محلی
-│   └── mock-otp-gateway.mjs  # گیت‌وی شبیه‌ساز برای تست بدون پیامک واقعی
-├── public/                   # logo.svg · privacy.html · terms.html
-└── docs: README.md · COOLIFY_DEPLOYMENT.md · VERCEL_DEPLOYMENT.md · architecture_docs.md
+```text
+server.ts                         Express app and API business logic
+next.config.ts                    Next.js standalone + TS extension aliases
+postcss.config.mjs                Tailwind 4 integration
+src/app/layout.tsx                Persian RTL document and metadata
+src/app/page.tsx                  Public page
+src/app/admin/page.tsx            Staff page (noindex)
+src/pages/api/[...path].ts        Node adapter for the existing API
+src/App.tsx                      Client application state and existing flows
+src/components/LandingPage.tsx    Redesigned homepage
+src/components/Navbar.tsx         Responsive public navigation
+src/home.css                      Homepage design tokens and responsive styles
+src/db/                           Drizzle schema, connection and initialization
+scripts/init-db.ts                Database bootstrap CLI
+.agents/skills/ui-ux-pro-max/      Project-local skill
+ design-system/amirant/MASTER.md   Project design decisions
 ```
 
-**مسیریابی فرانت‌اند:** مسیرها دستی و مبتنی بر `window.location.pathname` در `App.tsx`
-مدیریت می‌شوند (بدون react-router). دو مسیر مهم:
-
-- `/` و زیرمسیرهای عمومی (کاتالوگ، جزئیات خدمت، استعلام) — لایهٔ سایت عمومی.
-- `/admin` — **لایهٔ کاملاً جدا برای کارکنان** با هدر/فوتر اختصاصی (`StaffPortal.tsx`)،
-  بدون هیچ بخشی از پوستهٔ عمومی.
-
----
+دو درگاه `/` برای مشتریان و `/admin` برای کارکنان، نقش‌ها و ورود جداگانه دارند.
 
 ## ۴. ساختار API (مطابق `server.ts`)
 
@@ -221,7 +172,7 @@
 | GET | `/services` | — | کاتالوگ خدمات فعال |
 | GET | `/track/:code` | ۲۰/دقیقه | استعلام عمومی با کد رهگیری (نام ماسک‌شده؛ بدون مدارک، فرم و چت) |
 | GET | `/payment/zarinpal/config` | — | فعال بودن درگاه پرداخت |
-| GET | `/payment/zarinpal/callback` | — | بازگشت کاربر از درگاه به سمت SPA |
+| GET | `/payment/zarinpal/callback` | — | بازگشت کاربر از درگاه به سمت سایت |
 
 ### نیازمند ورود (کاربر)
 
@@ -319,7 +270,7 @@
   **هرگز پیاده‌سازی نشد**. کارهای پس‌زمینهٔ مورد نیاز (ارسال پیامک، تایید پرداخت) به‌صورت
   همگام و با timeout انجام می‌شوند که برای مقیاس فعلی کافی است؛ اگر حجم کار پس‌زمینه
   زیاد شد، گزینه‌ها به ترتیب ارزانی: کوئری زمان‌بندی‌شده در همان پروسه، سپس صف بیرونی.
-- **`Dockerfile.next`:** اسکافولد مرده که `npm run build` را برای `.next/standalone`
+- **یادداشت تاریخی قبل از مهاجرت — `Dockerfile.next`:** اسکافولد مرده که `npm run build` را برای `.next/standalone`
   فرض می‌کرد — این پروژه هرگز آن را تولید نمی‌کند. حذف شد.
 
 ### ریسک‌های شناخته‌شده
