@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  ShieldCheck, Phone, KeyRound, LogIn, RotateCcw, Lock, Building2,
-  AlertTriangle, CheckCircle2, ArrowRight, ShieldAlert
+  Phone, LogIn, Lock, ArrowRight, ShieldAlert
 } from 'lucide-react';
 import { User } from '../types.js';
 import { setToken } from '../utils/api.js';
@@ -117,216 +116,24 @@ export default function StaffLogin({ onLoginSuccess, onBackToSite }: StaffLoginP
     }
   };
 
-  return (
-    <div className="min-h-[70vh] flex items-center justify-center px-4 py-10 rtl-dir text-right">
-      <div className="w-full max-w-md">
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl shadow-black/40 overflow-hidden">
-          {/* Header */}
-          <div className="bg-gradient-to-l from-slate-950 via-slate-900 to-slate-800 border-b border-slate-800 p-5 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center">
-                <ShieldAlert className="w-5 h-5 text-amber-400" />
-              </div>
-              <div>
-                <h1 className="text-sm font-black text-white">درگاه اختصاصی مدیریت</h1>
-                <p className="text-[11px] text-slate-400 font-medium">دسترسی مدیر کل و کارشناسان پرونده</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onBackToSite}
-              className="text-[11px] font-bold text-slate-300 hover:text-white flex items-center gap-1 transition-colors cursor-pointer"
-            >
-              <span>سایت عمومی</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="p-6 sm:p-7 space-y-5">
-            {/* Notice */}
-            <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 text-[11px] text-slate-400 leading-relaxed flex items-start gap-2.5">
-              <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <span>
-                این درگاه فقط برای شماره‌های ثبت‌شده در نقش‌های مدیریتی سامانه فعال است.
-                حساب‌های متقاضیان خدمات باید از فرم عمومی ورود استفاده کنند.
-              </span>
-            </div>
-
-            <div className="text-center space-y-1.5">
-              <h2 className="text-base font-black text-white">
-                {step === 'phone' ? 'ورود کارکنان به پنل مدیریت' : 'تایید شماره مدیریتی'}
-              </h2>
-              <p className="text-[11px] text-slate-400 font-medium">
-                {step === 'phone' ? (
-                  'رمز یکبار مصرف به شماره مدیریتی شما پیامک می‌شود'
-                ) : (
-                  <span>
-                    کد ۵ رقمی ارسال‌شده به{' '}
-                    <span dir="ltr" className="font-bold font-mono text-slate-200 inline-block" style={{ unicodeBidi: 'isolate' }}>
-                      {formatPhoneNumber(phoneNumber)}
-                    </span>{' '}
-                    را وارد کنید
-                  </span>
-                )}
-              </p>
-            </div>
-
-            {error && (
-              <div className="bg-rose-950/60 border border-rose-800/70 text-rose-200 text-[11px] p-3 rounded-xl font-medium flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {successInfo && (
-              <div className="bg-emerald-950/60 border border-emerald-800/70 text-emerald-200 text-[11px] p-3 rounded-xl font-medium flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>{successInfo}</span>
-              </div>
-            )}
-
-            {step === 'phone' ? (
-              <form onSubmit={handleRequestOtp} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-slate-300">شماره تلفن همراه مدیریتی:</label>
-                  <div className="relative">
-                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500">
-                      <Phone className="w-4 h-4" />
-                    </span>
-                    <input
-                      type="tel"
-                      maxLength={11}
-                      value={phoneNumber}
-                      onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ''))}
-                      placeholder="۰۹۱۲۳۴۵۶۷۸۹"
-                      dir="ltr"
-                      autoFocus
-                      className="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 focus:ring-4 focus:ring-amber-400/10 outline-none py-3 pr-11 pl-4 rounded-xl text-sm font-mono tracking-widest text-white transition-all text-left placeholder:text-slate-600"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isLoading || cleanPhone.length < 11}
-                  className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black py-3.5 rounded-xl transition-all text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {isLoading ? (
-                    <span>در حال ارسال کد مدیریتی...</span>
-                  ) : (
-                    <>
-                      <LogIn className="w-4 h-4" />
-                      <span>دریافت کد تایید مدیریتی</span>
-                    </>
-                  )}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleVerifyOtp} className="space-y-4">
-                <div className="flex items-center justify-between bg-slate-950 border border-slate-800 p-3 rounded-xl text-xs">
-                  <div>
-                    <span className="text-slate-500 block text-[11px]">شماره گیرنده:</span>
-                    <span className="font-bold font-mono text-slate-100 text-sm">{phoneNumber}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStep('phone');
-                      setError(null);
-                      setSuccessInfo(null);
-                      setOtpCode('');
-                    }}
-                    className="text-amber-400 hover:text-amber-300 font-bold text-[11px] underline cursor-pointer"
-                  >
-                    ویرایش شماره
-                  </button>
-                </div>
-
-                {devCode && (
-                  <div className="bg-amber-950/50 border border-amber-800/60 p-3 rounded-xl text-xs text-amber-100 flex items-center justify-between">
-                    <div>
-                      <span className="font-bold text-amber-200 block text-[11px]">کد پیامکی (حالت پیش‌نمایش):</span>
-                      <span className="font-mono font-black text-lg tracking-widest">{devCode}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setOtpCode(devCode)}
-                      className="bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
-                    >
-                      درج خودکار کد
-                    </button>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <div className="flex justify-between items-center text-[11px]">
-                    <label className="font-bold text-slate-300 flex items-center gap-1">
-                      <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                      <span>کد تایید ۵ رقمی:</span>
-                    </label>
-                    <span className="font-mono text-slate-400">
-                      زمان باقیمانده: <strong className={timerSeconds < 20 ? 'text-rose-400' : 'text-slate-200'}>{formatTimer(timerSeconds)}</strong>
-                    </span>
-                  </div>
-                  <input
-                    type="text"
-                    maxLength={5}
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                    placeholder="• • • • •"
-                    dir="ltr"
-                    autoFocus
-                    className="w-full bg-slate-950 border-2 border-slate-700 focus:border-amber-400 outline-none py-3.5 px-4 rounded-xl text-center text-2xl font-mono tracking-[0.5em] text-white transition-all placeholder:text-slate-700"
-                    required
-                  />
-                </div>
-
-                <div className="flex justify-between items-center text-[11px] pt-1">
-                  {timerSeconds > 0 ? (
-                    <span className="text-slate-500">ارسال مجدد تا {timerSeconds} ثانیه دیگر</span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void requestOtp(true)}
-                      disabled={isResending}
-                      className="text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>ارسال مجدد کد مدیریتی</span>
-                    </button>
-                  )}
-                  <span className="text-[10px] text-slate-500">
-                    {isLiveSms ? 'پیامک واقعی' : 'حالت پیش‌نمایش'}
-                  </span>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isLoading || otpCode.length < 5}
-                  className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black py-3.5 rounded-xl transition-all text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {isLoading ? (
-                    <span>در حال بررسی کد...</span>
-                  ) : (
-                    <>
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>تایید و ورود به پنل مدیریت</span>
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
-
-            <div className="pt-1 border-t border-slate-800 text-center">
-              <p className="text-[10px] text-slate-500 flex items-center justify-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5" />
-                <span>دسترسی‌های این درگاه در سمت سرور کنترل و ثبت می‌شود.</span>
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+  return <div className="staff-login-page">
+    <div className="staff-login-card app-panel">
+      <div className="staff-login-heading"><span className="panel-icon"><ShieldAlert size={24} aria-hidden="true" /></span><span className="section-kicker">فضای کاری کارکنان</span><h1>{step === 'phone' ? 'ورود به پنل مدیریت' : 'تأیید شماره همراه'}</h1><p>{step === 'phone' ? 'با شمارهٔ ثبت‌شدهٔ خود وارد شوید.' : 'کد پنج‌رقمی ارسال‌شده به شمارهٔ خود را وارد کنید.'}</p></div>
+      {error && <div role="alert" className="tracking-error">{error}</div>}
+      {successInfo && <p role="status" className="staff-login-success">{successInfo}</p>}
+      {step === 'phone' ? <form onSubmit={handleRequestOtp}>
+        <label htmlFor="staff-phone">شماره همراه کارکنان</label><div className="staff-login-input"><Phone size={18} aria-hidden="true" /><input id="staff-phone" type="tel" dir="ltr" autoComplete="tel" maxLength={11} value={phoneNumber} onChange={event => setPhoneNumber(event.target.value.replace(/\D/g, ''))} placeholder="09123456789" required autoFocus /></div>
+        <p className="field-hint">ورود فقط برای مدیر و کارشناسان مجاز فعال است.</p>
+        <button type="submit" className="primary-button" disabled={isLoading || cleanPhone.length < 11}>{isLoading ? 'در حال ارسال کد…' : 'دریافت کد ورود'}<LogIn size={17} aria-hidden="true" /></button>
+      </form> : <form onSubmit={handleVerifyOtp}>
+        <div className="staff-phone-preview"><span dir="ltr">{formatPhoneNumber(phoneNumber)}</span><button type="button" className="text-button" onClick={() => { setStep('phone'); setError(null); setSuccessInfo(null); setOtpCode(''); }}>ویرایش شماره</button></div>
+        {devCode && <div className="staff-preview-code"><span>کد پیش‌نمایش: <b dir="ltr">{devCode}</b></span><button type="button" onClick={() => setOtpCode(devCode)}>درج کد</button></div>}
+        <label htmlFor="staff-otp">کد تأیید پنج‌رقمی</label><input id="staff-otp" className="staff-otp-input" type="text" dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={5} value={otpCode} onChange={event => setOtpCode(event.target.value.replace(/\D/g, ''))} placeholder="• • • • •" required autoFocus />
+        <p className="field-hint">زمان باقی‌مانده: <span dir="ltr">{formatTimer(timerSeconds)}</span></p>
+        <button type="submit" className="primary-button" disabled={isLoading || otpCode.length !== 5}>{isLoading ? 'در حال بررسی…' : 'ورود به فضای کاری'}<LogIn size={17} aria-hidden="true" /></button>
+        <button type="button" className="text-button staff-resend" disabled={timerSeconds > 0 || isLoading || isResending} onClick={() => void requestOtp(true)}>{isResending ? 'در حال ارسال…' : timerSeconds > 0 ? 'ارسال مجدد پس از پایان زمان' : 'ارسال مجدد کد'}</button>
+      </form>}
+      <div className="staff-login-note"><Lock size={17} aria-hidden="true" /><p>متقاضی خدمات هستید؟ از پیشخوان عمومی وارد حساب خود شوید.</p></div><button className="text-button staff-back" onClick={onBackToSite}>بازگشت به پیشخوان عمومی <ArrowRight size={16} aria-hidden="true" /></button>
     </div>
-  );
+  </div>;
 }

@@ -406,16 +406,13 @@ export default function App({ staffPortal = false, initialService }: { staffPort
   }
 
   return (
-    <div className="min-h-screen bg-[#fafafa] text-gray-900 font-sans flex flex-col justify-between w-full max-w-full overflow-x-hidden">
+    <div className="app-shell">
 
       {/* 1. Header Navigation */}
       <Navbar
         currentUser={currentUser}
         onOpenAuth={() => setShowAuthModal(true)}
         onLogout={handleLogout}
-        onNavigateHome={() => navigateTo('home')}
-        onNavigateDashboard={() => goToDashboard()}
-        onNavigateCatalog={() => navigateTo('catalog')}
         activeView={activeView}
         notifications={notifications}
         onMarkNotificationsRead={() => setNotifications(prev => prev.map(n => ({ ...n, read: true })))}
@@ -423,7 +420,7 @@ export default function App({ staffPortal = false, initialService }: { staffPort
 
       {/* Staff notice: management tooling lives behind /admin, not here */}
       {isStaffUser(currentUser) && (
-        <div className="bg-slate-900 border-b border-slate-800">
+        <div className="app-staff-notice bg-slate-900 border-b border-slate-800">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 rtl-dir text-right">
             <p className="text-[11px] font-bold text-slate-300 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
@@ -444,7 +441,7 @@ export default function App({ staffPortal = false, initialService }: { staffPort
       )}
 
       {/* 2. Main Body Content Switcher */}
-      <main id="main-content" tabIndex={-1} className="flex-grow">
+      <main id="main-content" tabIndex={-1} className="app-main">
         <Suspense fallback={
           <div className="min-h-[60vh] flex items-center justify-center">
             <div className="w-10 h-10 border-4 border-purple-200 border-t-[#9c27b0] rounded-full animate-spin"></div>
@@ -483,7 +480,7 @@ export default function App({ staffPortal = false, initialService }: { staffPort
           )}
 
           {(activeView === 'request-wizard' || activeView === 'dashboard') && !currentUser && (
-            <div className="max-w-xl mx-auto px-5 py-20 text-center space-y-5" role="status">
+            <div className="account-gate app-panel" role="status">
               <h1 className="text-2xl font-black text-slate-900">{sessionChecked ? 'برای ادامه وارد حساب خود شوید' : 'در حال بررسی حساب کاربری…'}</h1>
               {sessionChecked && <><p className="text-slate-600">پس از ورود، به همین صفحه برمی‌گردید و می‌توانید کار را ادامه دهید.</p><button className="primary-button" onClick={() => setShowAuthModal(true)}>ورود / ثبت‌نام</button></>}
             </div>
@@ -546,62 +543,9 @@ export default function App({ staffPortal = false, initialService }: { staffPort
         onLoginSuccess={handleLoginSuccess}
       />
 
-      {/* 4. Footer */}
-      <footer className="site-footer bg-slate-900 text-slate-300 py-12 border-t border-slate-800 rtl-dir text-right">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8">
-
-          <div className="space-y-4">
-            <h3 className="text-white text-base font-black">پیشخوان خدمات الکترونیک امیرانت</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              ارائه آنلاین خدمات اداری، ثبتی و استعلامات دولتی بدون نیاز به مراجعه حضوری و با پیگیری مستقیم کارشناسان مجرب.
-            </p>
-          </div>
-
-          <div className="space-y-3">
-            <h4 className="text-white text-xs font-bold">لینک‌های دسترسی سریع</h4>
-            <ul className="space-y-2 text-xs text-slate-400">
-              <li><Link href="/services" className="hover:text-white transition-colors">کاتالوگ خدمات</Link></li>
-              <li><a href="/#how-it-works" className="hover:text-white transition-colors">راهنمای مراحل کار</a></li>
-              <li><button onClick={() => navigateTo('catalog')} className="hover:text-white transition-colors cursor-pointer">تعرفه و زمان انجام</button></li>
-            </ul>
-          </div>
-
-          <div className="space-y-3">
-            <h4 className="text-white text-xs font-bold">دسته‌بندی‌های فعال کاتالوگ</h4>
-            <ul className="space-y-2 text-xs text-slate-400">
-              {categories.length === 0 ? (
-                <li className="text-slate-500">در حال بارگذاری دسته‌بندی‌ها…</li>
-              ) : (
-                categories.slice(0, 5).map((cat) => (
-                  <li key={cat}>
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/services?category=${encodeURIComponent(cat)}`)}
-                      className="hover:text-white transition-colors cursor-pointer text-right"
-                    >
-                      {cat}
-                    </button>
-                  </li>
-                ))
-              )}
-            </ul>
-          </div>
-
-          <div className="space-y-4">
-            <h4 className="text-white text-xs font-bold">تماس با پشتیبانی امیرانت</h4>
-            <p className="text-xs text-slate-400 leading-relaxed">تهران، میدان ونک، خیابان ملاصدرا، ساختمان اداری نگین، طبقه ۴</p>
-            <p className="text-xs text-slate-400">تلفن پشتیبانی: <strong className="font-mono text-slate-200 inline-block" dir="ltr" style={{ unicodeBidi: 'isolate' }}>۰۲۱-۸۸۹۹۰۰۱۱</strong></p>
-          </div>
-
-        </div>
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-t border-slate-800 mt-10 pt-6 text-center text-xs text-slate-500 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <p>© {new Intl.DateTimeFormat('fa-IR', { year: 'numeric' }).format(new Date())} کلیه حقوق مادی و معنوی این پلتفرم متعلق به پیشخوان خدمات «امیرانت» می‌باشد.</p>
-          <div className="flex gap-4">
-            <a href="/terms.html" className="hover:text-slate-300 transition-colors">قوانین و مقررات پلتفرم</a>
-            <a href="/privacy.html" className="hover:text-slate-300 transition-colors">حریم خصوصی کاربران</a>
-          </div>
-        </div>
+      <footer className="app-footer">
+        <span>امیرانت؛ همراه کارهای اداری شما</span>
+        <div><a href="tel:02188990011">پشتیبانی <span className="phone-number">۰۲۱–۸۸۹۹۰۰۱۱</span></a><a href="/terms.html">قوانین و مقررات</a><a href="/privacy.html">حریم خصوصی</a></div>
       </footer>
 
     </div>

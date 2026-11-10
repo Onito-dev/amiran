@@ -1,3 +1,4 @@
+import PageHeading from './PageHeading';
 import React, { useState } from 'react';
 import { profileFormDefaults } from '../lib/profile-form.js';
 import { fieldRules, normalizeDigits, validateFormData } from '../lib/form-validation.js';
@@ -5,7 +6,7 @@ import { Service, User } from '../types.js';
 import FileUploader from './FileUploader.js';
 import PaymentGateway from './PaymentGateway.js';
 import { Check, ArrowLeft, ArrowRight, ShieldCheck, ClipboardList, CreditCard, CheckCircle2, RefreshCw, Wallet } from 'lucide-react';
-import { formatPrice, formatPhoneNumber } from '../utils/jalali.js';
+import { formatNumber, formatPrice, formatPhoneNumber } from '../utils/jalali.js';
 import { apiFetch } from '../utils/api.js';
 
 interface RequestWizardProps {
@@ -238,49 +239,26 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 rtl-dir text-right space-y-8 animate-fade-in">
+    <div className="app-page request-page rtl-dir text-right animate-fade-in">
       
       {/* Back to details */}
       {step < 5 && (
         <button
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 font-bold transition-colors"
+          className="back-link"
         >
           <ArrowRight className="w-4 h-4" />
-          <span>انصراف و لغو پرونده</span>
+          <span>بازگشت به جزئیات خدمت</span>
         </button>
       )}
 
-      {/* Progress Stepper Header */}
-      {step < 5 && (
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-          {[
-            { s: 1, label: "اطلاعات فرم" },
-            { s: 2, label: "بارگذاری اسناد" },
-            { s: 3, label: "بازبینی نهایی" },
-            { s: 4, label: "پرداخت آنلاین" }
-          ].map((item) => (
-            <div key={item.s} className="flex items-center gap-2">
-              <div className={`w-8 h-8 rounded-full font-bold text-xs flex items-center justify-center border transition-all
-                ${step === item.s 
-                  ? 'bg-[#9c27b0] text-white border-[#9c27b0] ring-4 ring-purple-50' 
-                  : step > item.s 
-                    ? 'bg-purple-50 text-[#9c27b0] border-purple-200' 
-                    : 'bg-white text-gray-400 border-gray-200'
-                }
-              `}>
-                {step > item.s ? <Check className="w-4 h-4" /> : item.s}
-              </div>
-              <span className={`text-xs font-bold ${step === item.s ? 'text-gray-900' : 'text-gray-400'}`}>
-                {item.label}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      <PageHeading eyebrow="ثبت درخواست آنلاین" title={service.title} description="اطلاعات و مدارک را تکمیل کنید؛ پیش از پرداخت، جزئیات درخواست را مرور می‌کنید." />
+      {step < 5 && <ol className="request-stepper app-panel" aria-label="مراحل ثبت درخواست">
+        {[{ s: 1, label: 'اطلاعات درخواست' }, { s: 2, label: 'بارگذاری مدارک' }, { s: 3, label: 'بازبینی و تأیید' }, { s: 4, label: 'پرداخت' }].map(item => <li key={item.s} className={'request-step' + (step > item.s ? ' request-step-complete' : '')} aria-current={step === item.s ? 'step' : undefined}><span>{step > item.s ? <Check size={16} aria-label="انجام‌شده" /> : formatNumber(item.s)}</span><b>{item.label}</b></li>)}
+      </ol>}
 
       {/* Wizard Step Content panels */}
-      <div className="bg-white rounded-3xl border border-gray-100 shadow-md p-6 sm:p-8">
+      <div className="request-content app-panel">
         
         {/* Step 1: Form Inputs */}
         {step === 1 && (
@@ -612,7 +590,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
 
         {/* Action Button Navigation Footer */}
         {step < 5 && (
-          <div className="flex justify-between items-center mt-8 pt-6 border-t border-gray-100">
+          <div className="request-actions flex justify-between items-center mt-8 pt-6 border-t border-gray-100">
             {step > 1 ? (
               <button
                 type="button"

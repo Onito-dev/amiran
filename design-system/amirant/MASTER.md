@@ -56,3 +56,24 @@ Next.js App Router owns `/`, `/services`, `/services/[slug]`, `/services/[slug]/
 ## Homepage refinement — November 2026
 
 Use an editorial service desk: white introduction with a purple rule, a clearly labeled search, and a direct tracking link. Replace floating artwork, gradient banners and repeated marketing blocks with numbered service entries separated by fine rules (two columns on desktop, one on mobile). Preserve purple #9c27b0, Vazirmatn, real service data and service-first hierarchy. Steps use simple numbered columns; tracking uses a quiet purple surface.
+
+## Web application redesign — November 2026
+
+The current direction, following the request for a unified web app, is a service workspace.
+This section supersedes the older marketing navigation and homepage presentation rules above.
+
+- Keep the existing purple identity, Vazirmatn, RTL and live API-backed flows.
+- Use one right-hand desktop rail, a compact contextual toolbar and four-item bottom navigation below 1024px. Reserve space for mobile safe areas.
+- Use a quiet #f7f8fb canvas, white panels, #e5e7ee dividers, 16px panel radii and restrained shadows. The semantic tokens live in src/home.css.
+- PageHeading and ServiceTile are shared primitives. Home uses compact two-column service entries; the catalog uses the same component in grid and list views.
+- Keep services in the first viewport. Home introduction stays short with a directly labeled search; steps and FAQs stay below the catalog.
+- Details use a documents/process column and a request summary; the summary moves above the documents on phones.
+- Tracking uses visible loading/error/results and the real tracking timeline. Never manufacture data for API errors.
+- Customer dashboard sections are a compact row of buttons, avoiding a second nested desktop rail. Keep real wallet, files, profile and case actions.
+- Use native modal dialog behavior for customer sign-in: focus containment, Escape dismissal, accessible labels and focus restoration.
+- Staff retain a separate role-gated application and OTP flow, sharing the palette and surface language.
+- Verify 375, 390, 768, 1024 and 1440px, keyboard navigation, filter URL persistence, real catalog/detail responses and error recovery. Authenticated UI fixtures are limited to isolated browser QA.
+
+## Homepage reference update — Ghabzino
+
+The user requested ghabzino.com as the homepage reference. Home now uses a centered compact introduction and search, a quick-access icon grid, and service panels grouped by the real catalog categories. This supersedes the compact two-column home entries described above. Preserve the purple identity, workspace navigation, mobile bottom bar, canonical service links, API error/empty/loading states and guest tracking. Category filters apply to grouped services; shortcuts retain the catalog order without claiming usage popularity. At narrow widths use three icon columns; desktop uses four to eight depending on available width. Catalog and detail pages retain ServiceTile.

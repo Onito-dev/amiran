@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { getRequestStatusLabel } from '../utils/requestStatus';
 import React, { useState, useEffect } from 'react';
 import { ServiceRequest, Service, Message, UploadedFile, User } from '../types.js';
@@ -358,12 +359,12 @@ export default function DashboardUser({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 rtl-dir text-right animate-fade-in font-sans w-full min-w-0 overflow-x-hidden">
+    <div className="app-page dashboard-page rtl-dir text-right animate-fade-in">
       
       {/* Header Profile Title section */}
-      <div className="mb-8 bg-white p-4 sm:p-6 md:p-8 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-5 w-full min-w-0">
+      <div className="dashboard-profile app-panel flex flex-col md:flex-row justify-between items-start md:items-center gap-5 min-w-0">
         <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
-          <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-br from-purple-100 to-purple-200 text-[#9c27b0] rounded-2xl flex items-center justify-center font-black text-xl sm:text-2xl border border-purple-200 shadow-xs shrink-0">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 bg-purple-50 text-[#9c27b0] rounded-2xl flex items-center justify-center font-black text-xl sm:text-2xl border border-purple-200 shadow-xs shrink-0">
             {currentUser.firstName[0]}
           </div>
           <div className="min-w-0">
@@ -397,9 +398,9 @@ export default function DashboardUser({
           {/* Quick Wallet chip in header */}
           <button
             onClick={() => setActiveMenu('wallet')}
-            className="flex-1 md:flex-initial px-3 sm:px-4 py-2 sm:py-2.5 bg-gradient-to-r from-amber-50 to-amber-100 hover:from-amber-100 hover:to-amber-200 border border-amber-300 text-amber-900 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-2xs"
+            className="flex-1 md:flex-initial px-3 sm:px-4 py-2 sm:py-2.5 bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-900 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-2xs"
           >
-            <Wallet className="w-4 h-4 text-amber-600 shrink-0" />
+            <Wallet className="w-4 h-4 text-purple-700 shrink-0" />
             <span>موجودی: {formatPrice(walletBalance)}</span>
           </button>
 
@@ -415,23 +416,24 @@ export default function DashboardUser({
       </div>
 
       {/* Main Grid: Sidebar Menu + Tab Contents */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start w-full min-w-0">
+      <div className="dashboard-layout">
         
         {/* Sidebar Navigation */}
-        <div className="lg:col-span-3 space-y-2 bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs">
+        <div className="dashboard-tabs" role="group" aria-label="بخش‌های کارتابل">
           <span className="text-xs font-black text-slate-400 px-3 uppercase tracking-wider block mb-3">منوی دسترسی کاربری</span>
           {[
-            { id: 'overview', label: 'داشبورد و خلاصه وضعیت', icon: LayoutDashboard },
-            { id: 'cases', label: 'کارتابل پرونده‌های من', icon: FolderOpen, count: userRequests.length },
-            { id: 'wallet', label: 'کیف پول و تراکنش‌ها', icon: Wallet, highlight: true },
-            { id: 'vault', label: 'بایگانی اسناد الکترونیک', icon: FileText },
-            { id: 'profile', label: 'اطلاعات هویتی و سکونت', icon: UserIcon }
+            { id: 'overview', label: 'نمای کلی', icon: LayoutDashboard },
+            { id: 'cases', label: 'پرونده‌های من', icon: FolderOpen, count: userRequests.length },
+            { id: 'wallet', label: 'کیف پول', icon: Wallet, highlight: true },
+            { id: 'vault', label: 'مدارک من', icon: FileText },
+            { id: 'profile', label: 'حساب کاربری', icon: UserIcon }
           ].map((item) => {
             const Icon = item.icon;
             const isCurrent = activeMenu === item.id;
             return (
               <button
                 key={item.id}
+                aria-pressed={isCurrent}
                 onClick={() => {
                   setActiveMenu(item.id as any);
                   setSelectedReq(null);
@@ -440,13 +442,13 @@ export default function DashboardUser({
                   ${isCurrent 
                     ? 'bg-[#9c27b0] text-white shadow-md shadow-purple-900/15' 
                     : item.highlight 
-                    ? 'text-amber-900 bg-amber-50/70 hover:bg-amber-100 border border-amber-200/60'
+                    ? 'text-slate-700 hover:bg-purple-50'
                     : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                   }
                 `}
               >
                 <div className="flex items-center gap-3">
-                  <Icon className={`w-5 h-5 shrink-0 ${isCurrent ? 'text-white' : item.highlight ? 'text-amber-600' : 'text-slate-500'}`} />
+                  <Icon className={`w-5 h-5 shrink-0 ${isCurrent ? 'text-white' : item.highlight ? 'text-purple-700' : 'text-slate-500'}`} />
                   <span>{item.label}</span>
                 </div>
                 
@@ -457,7 +459,7 @@ export default function DashboardUser({
                   `}>                        {formatNumber(item.count)}
                   </span>
                 ) : item.highlight ? (
-                  <span className={`text-[11px] font-black px-2 py-0.5 rounded-md ${isCurrent ? 'bg-purple-800 text-white' : 'bg-amber-200 text-amber-900'}`}>
+                  <span className={`text-[11px] font-black px-2 py-0.5 rounded-md ${isCurrent ? 'bg-purple-800 text-white' : 'bg-purple-100 text-purple-900'}`}>
                     {formatPrice(walletBalance)}
                   </span>
                 ) : null}
@@ -467,7 +469,7 @@ export default function DashboardUser({
         </div>
 
         {/* Tab content area */}
-        <div className="lg:col-span-9 w-full min-w-0">
+        <div className="dashboard-content">
           
           {/* Sub-state: Viewing single request drilldown */}
           {selectedReq ? (
@@ -940,92 +942,11 @@ export default function DashboardUser({
               {activeMenu === 'overview' && (
                 <div className="space-y-8">
                   
-                  {/* 4-Item Statistics & Wallet Counter Grid */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                    
-                    {/* Wallet Card Stat */}
-                    <div className="bg-gradient-to-br from-amber-500 to-amber-600 text-white p-5 rounded-3xl shadow-sm flex flex-col justify-between h-36">
-                      <div className="flex justify-between items-start">
-                        <span className="text-xs font-black text-amber-100">موجودی کیف پول</span>
-                        <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center">
-                          <Wallet className="w-4 h-4 text-white" />
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-xl font-black">{formatPrice(walletBalance)}</p>
-                        <button
-                          onClick={() => setActiveMenu('wallet')}
-                          className="mt-2 text-xs font-bold bg-white text-amber-900 px-3 py-1 rounded-lg hover:bg-amber-50 transition-all cursor-pointer inline-flex items-center gap-1"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>افزایش اعتبار</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs flex items-center gap-4">
-                      <div className="w-12 h-12 bg-purple-50 text-[#9c27b0] rounded-2xl flex items-center justify-center border border-purple-100 shrink-0">
-                        <FolderOpen className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <span className="text-xs font-bold text-slate-500 block">کل پرونده‌ها</span>
-                        <p className="text-lg font-black text-slate-900 mt-0.5">{formatNumber(userRequests.length)} پرونده</p>
-                      </div>
-                    </div>
-
-                    <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs flex items-center gap-4">
-                      <div className="w-12 h-12 bg-purple-50 text-purple-700 rounded-2xl flex items-center justify-center border border-purple-100 shrink-0">
-                        <Clock className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <span className="text-xs font-bold text-slate-500 block">در حال انجام</span>
-                        <p className="text-lg font-black text-slate-900 mt-0.5">{formatNumber(activeRequests.length)} مورد</p>
-                      </div>
-                    </div>
-
-                    <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs flex items-center gap-4">
-                      <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center border border-emerald-100 shrink-0">
-                        <CheckCircle2 className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <span className="text-xs font-bold text-slate-500 block">تکمیل شده</span>
-                        <p className="text-lg font-black text-slate-900 mt-0.5">{formatNumber(completedRequests.length)} پرونده</p>
-                      </div>
-                    </div>
-
+                  <div className="dashboard-stats">
+                    {[{ label: 'کل پرونده‌ها', value: formatNumber(userRequests.length), icon: FolderOpen }, { label: 'در حال انجام', value: formatNumber(activeRequests.length), icon: Clock }, { label: 'تکمیل‌شده', value: formatNumber(completedRequests.length), icon: CheckCircle2 }].map(({ label, value, icon: Icon }) => <div className="app-panel dashboard-stat" key={label}><span className="dashboard-stat-label"><Icon size={19} aria-hidden="true" />{label}</span><b>{value}<small>پرونده</small></b></div>)}
+                    <div className="app-panel dashboard-stat"><span className="dashboard-stat-label"><Wallet size={19} aria-hidden="true" />موجودی کیف پول</span><b className="dashboard-wallet-value">{formatPrice(walletBalance)}</b><button className="text-button" onClick={() => setActiveMenu('wallet')}>مدیریت کیف پول <ArrowUpRight size={15} aria-hidden="true" /></button></div>
                   </div>
-
-                  {/* PROMINENT WALLET BANNER IN OVERVIEW */}
-                  <div className="bg-gradient-to-r from-purple-900 via-purple-800 to-[#9c27b0] text-white p-6 sm:p-8 rounded-3xl shadow-lg relative overflow-hidden">
-                    <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-                      <div className="space-y-2">
-                        <div className="inline-flex items-center gap-2 bg-white/10 px-3 py-1 rounded-full text-xs font-bold backdrop-blur-xs border border-white/20">
-                          <ShieldCheck className="w-4 h-4 text-emerald-300" />
-                          <span>کیف پول الکترونیکی هوشمند امیرانت</span>
-                        </div>
-                        <h3 className="text-xl sm:text-2xl font-black">موجودی قابل استفاده: {formatPrice(walletBalance)}</h3>
-                        <p className="text-xs sm:text-sm text-purple-100 max-w-xl leading-relaxed">
-                          در صورت لغو یا عدم امکان انجام هر پرونده، هزینه پرداختی به‌صورت ۱۰۰٪ خودکار و آنی به این کیف پول بازگردانده می‌شود.
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3">
-                        <button
-                          onClick={() => setActiveMenu('wallet')}
-                          className="px-5 py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer shadow-md flex items-center gap-2"
-                        >
-                          <Plus className="w-4 h-4" />
-                          <span>شارژ آنلاین کیف پول</span>
-                        </button>
-                        <button
-                          onClick={() => setActiveMenu('wallet')}
-                          className="px-4 py-3 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs sm:text-sm font-bold backdrop-blur-xs border border-white/20 transition-all cursor-pointer"
-                        >
-                          ریز تراکنش‌ها
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                  <div className="dashboard-quick-action app-panel"><span><b>کار تازه‌ای دارید؟</b><small>خدمت را انتخاب کنید و درخواست خود را ثبت کنید.</small></span><Link href="/services" className="primary-button"><Plus size={17} aria-hidden="true" />درخواست جدید</Link></div>
 
                   {/* Layout split: active requests on right, checklist on left */}
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
@@ -1354,8 +1275,8 @@ export default function DashboardUser({
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
                     
                     {/* Left: Beautiful Balance Card */}
-                    <div className="lg:col-span-5 bg-gradient-to-br from-purple-950 via-purple-900 to-[#7b1fa2] text-white p-7 rounded-3xl shadow-xl flex flex-col justify-between relative overflow-hidden">
-                      <div className="absolute top-0 right-0 w-64 h-64 bg-purple-600/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>
+                    <div className="wallet-balance-card app-panel lg:col-span-5 p-7 flex flex-col justify-between relative">
+
                       
                       <div className="space-y-4 relative z-10">
                         <div className="flex justify-between items-center">

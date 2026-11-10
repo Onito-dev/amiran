@@ -60,62 +60,14 @@ export default function StaffPortal({
   const isStaff = !!currentUser && (currentUser.role === 'admin' || currentUser.role === 'operator');
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col rtl-dir" dir="rtl">
-      {/* Portal header — never rendered on the public site */}
-      <header className="sticky top-0 z-40 bg-slate-950/95 backdrop-blur-md border-b border-slate-800 px-4 sm:px-6 lg:px-8 py-3">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-slate-700 to-slate-900 border border-slate-700 flex items-center justify-center text-amber-400 shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-black text-white leading-none truncate">
-                پنل مدیریت پیشخوان امیرانت
-              </h1>
-              <p className="text-[10px] sm:text-[11px] text-slate-400 font-medium mt-1 truncate">
-                دسترسی محدود به مدیر کل و کارشناسان مجاز
-              </p>
-            </div>
-          </div>
+    <div className="staff-app min-h-screen flex flex-col rtl-dir" dir="rtl">
+      <header className="staff-header"><div className="staff-header-inner">
+        <a href="/" className="brand" aria-label="امیرانت، پیشخوان عمومی"><img src="/logo.svg" alt="" width="36" height="36" /><span><b>امیرانت<span className="brand-dot">.</span></b><small>فضای کاری کارکنان</small></span></a>
+        <span className="staff-workspace-label"><ShieldCheck size={17} aria-hidden="true" />مدیریت خدمات و پرونده‌ها</span>
+        <div className="staff-header-actions">{isStaff && currentUser && <span className="staff-user"><span className="account-avatar">{currentUser.firstName?.[0] || <UserIcon size={17} />}</span><span><b>{currentUser.firstName} {currentUser.lastName}</b><small>{ROLE_LABELS[currentUser.role]}</small></span></span>}<button onClick={onOpenSite} className="secondary-button"><ExternalLink size={16} aria-hidden="true" /><span>پیشخوان عمومی</span></button>{isStaff && <button className="icon-button" aria-label="خروج از حساب کارکنان" onClick={onLogout}><LogOut size={18} /></button>}</div>
+      </div></header>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenSite}
-              className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold text-slate-300 bg-slate-900 border border-slate-800 hover:border-slate-700 hover:text-white transition-all cursor-pointer"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>مشاهده سایت عمومی</span>
-            </button>
-
-            {isStaff && currentUser && (
-              <>
-                <div className="hidden md:flex items-center gap-2.5 px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-xl">
-                  <div className="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/25 flex items-center justify-center text-xs font-black">
-                    {currentUser.firstName?.[0] || <UserIcon className="w-3.5 h-3.5" />}
-                  </div>
-                  <div className="text-right flex flex-col">
-                    <span className="text-[11px] font-black text-white leading-tight">
-                      {currentUser.firstName} {currentUser.lastName}
-                    </span>
-                    <span className="text-[10px] text-amber-400 font-bold">{ROLE_LABELS[currentUser.role]}</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  title="خروج از پنل مدیریت"
-                  className="p-2 rounded-xl bg-rose-950/50 border border-rose-900/60 text-rose-300 hover:bg-rose-900/50 hover:text-rose-100 transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
-
-      <main className="flex-grow bg-slate-100 text-slate-900">
+      <main id="main-content" tabIndex={-1} className="staff-main flex-grow">
         {!sessionChecked ? (
           <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-slate-500">
             <Loader2 className="w-8 h-8 animate-spin text-[#9c27b0]" />
@@ -192,12 +144,8 @@ export default function StaffPortal({
         )}
       </main>
 
-      <footer className="bg-slate-950 border-t border-slate-800 py-4 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] text-slate-500">
-          <span>© {new Intl.DateTimeFormat('fa-IR', { year: 'numeric' }).format(new Date())} پنل مدیریت پیشخوان امیرانت — دسترسی ثبت و پایش می‌شود.</span>
-          <span className="font-mono">/admin · staff area</span>
-        </div>
-      </footer>
+      <footer className="staff-footer"><span>امیرانت · فضای کاری مدیریت و کارشناسان</span><span>دسترسی بر اساس نقش کاربری</span></footer>
+
     </div>
   );
 }

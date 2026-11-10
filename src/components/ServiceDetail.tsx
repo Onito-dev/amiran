@@ -1,127 +1,32 @@
 import React from 'react';
-import { Service } from '../types.js';
-import { Clock, ShieldAlert, ArrowRight, CheckCircle, FileText, ChevronLeft, HelpCircle } from 'lucide-react';
-import { formatPrice } from '../utils/jalali.js';
+import Link from 'next/link';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, FileText, Headphones, ShieldCheck } from 'lucide-react';
+import type { Service } from '../types';
+import { formatNumber, formatPrice } from '../utils/jalali';
+import { getServiceIcon } from '../utils/serviceIcons';
+import PageHeading from './PageHeading';
 
-interface ServiceDetailProps {
-  service: Service;
-  onBack: () => void;
-  onStartRequest: () => void;
-  isLoggedIn: boolean;
-}
+interface Props { service: Service; onBack: () => void; onStartRequest: () => void; isLoggedIn: boolean; }
 
-export default function ServiceDetail({ service, onBack, onStartRequest, isLoggedIn }: ServiceDetailProps) {
-  // Static mock FAQ list for any service to enrich layout
-  const faqs = [
-    { q: "آیا برای انجام این خدمت نیاز به مراجعه حضوری است؟", a: "خیر، فرآیند امیرانت به صورت صد در صد آنلاین است. کلیه کارشناسان ما به عنوان وکیل ثبتی و اداری شما کارهای فیزیکی را به نمایندگی انجام می‌دهند." },
-    { q: "چه مدت زمان می‌برد تا فایل نهایی یا مدرک صادر شود؟", a: `میانگین زمان پردازش برای این خدمت مشخصاً ${service.estCompletionDays} روز کاری از زمان تایید مدارک توسط اپراتور است.` },
-    { q: "چگونه وضعیت پیشرفت کارم را پیگیری کنم؟", a: "از بخش کارتابل کاربری می‌توانید به صورت مرحله به مرحله روی نمودار زمانی کارتان را رصد کنید و با پشتیبان اختصاصی خود چت کنید." }
-  ];
-
-  return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 rtl-dir text-right space-y-8 animate-fade-in">
-      
-      {/* Back Button */}
-      <button
-        onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-[#9c27b0] font-bold transition-colors cursor-pointer"
-      >
-        <ArrowRight className="w-4 h-4" />
-        <span>بازگشت به لیست خدمات</span>
-      </button>
-
-      {/* Hero Header Area */}
-      <div className="bg-white p-6 sm:p-8 rounded-3xl border border-purple-100 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-        
-        {/* Left Stats Info */}
-        <div className="md:col-span-8 space-y-4">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 text-[#9c27b0] text-[10px] font-bold border border-purple-100">
-            <span>{service.category}</span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight">
-            {service.title}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 leading-relaxed font-medium">
-            {service.description}
-          </p>
-
-          <div className="flex flex-wrap gap-4 pt-2 text-xs text-slate-500">
-            <span className="flex items-center gap-1 font-medium">
-              <Clock className="w-4 h-4 text-[#9c27b0]" />
-              <span>زمان حدودی تکمیل: <strong>{service.estCompletionDays} روز کاری</strong></span>
-            </span>
-            <span className="flex items-center gap-1 font-medium">
-              <CheckCircle className="w-4 h-4 text-emerald-500" />
-              <span>پشتیبانی آنلاین و اپراتوری</span>
-            </span>
-          </div>
-        </div>
-
-        {/* Right Pricing Order Action */}
-        <div className="md:col-span-4 bg-purple-50/30 p-6 rounded-2xl border border-purple-100 text-center space-y-4">
-          <div>
-            <p className="text-xs text-slate-400 font-bold">هزینه کامل و نهایی خدمت:</p>
-            <p className="text-2xl font-black text-[#9c27b0] mt-1">{formatPrice(service.price)}</p>
-          </div>
-          
-          <button
-            onClick={onStartRequest}
-            className="w-full bg-[#9c27b0] hover:bg-purple-800 text-white font-extrabold py-3 rounded-xl shadow-md shadow-purple-900/15 text-xs transition-all cursor-pointer"
-          >
-            {isLoggedIn ? 'شروع فرآیند ثبت درخواست' : 'ورود جهت شروع درخواست'}
-          </button>
-          
-          <p className="text-[10px] text-slate-400 font-bold">انتقال مستقیم به مرحله بارگذاری مدارک و پرداخت آنلاین</p>
-        </div>
+export default function ServiceDetail({ service, onBack, onStartRequest, isLoggedIn }: Props) {
+  const Icon = getServiceIcon(service.icon);
+  const documents = Array.isArray(service.requiredDocuments) ? service.requiredDocuments : [];
+  return <div className="app-page service-detail-page">
+    <Link className="back-link" href="/services"><ArrowRight size={17} aria-hidden="true" />بازگشت به خدمات</Link>
+    <div className="detail-heading"><span className="detail-service-icon"><Icon size={30} aria-hidden="true" /></span><PageHeading eyebrow={service.category} title={service.title} description={service.description} /></div>
+    <div className="detail-layout">
+      <div className="detail-content">
+        <section className="app-panel detail-documents"><div className="panel-heading"><span className="panel-icon"><FileText size={21} aria-hidden="true" /></span><div><h2>مدارک مورد نیاز</h2><p>پیش از شروع، مدارک زیر را آماده کنید.</p></div><span className="count-label">{formatNumber(documents.length)} مدرک</span></div>
+          {documents.length ? <ol className="document-checklist">{documents.map((document, index) => <li key={index}><span>{formatNumber(index + 1).padStart(2, '۰')}</span><b>{document}</b><Check size={17} aria-hidden="true" /></li>)}</ol> : <p className="empty-documents">مدرکی برای این خدمت در فهرست مشخص نشده است. جزئیات را با پشتیبانی بررسی کنید.</p>}
+          <div className="document-note"><ShieldCheck size={19} aria-hidden="true" /><p>تصویر مدارک باید واضح و خوانا باشد. فایل‌ها را در مرحلهٔ ثبت درخواست بارگذاری می‌کنید.</p></div>
+        </section>
+        <section className="app-panel detail-process"><h2>مسیر درخواست شما</h2><ol>{[['ثبت اطلاعات', 'فرم خدمت و مدارک را تکمیل کنید.'], ['بررسی کارشناس', 'روند بررسی و پیام‌ها را در کارتابل ببینید.'], ['دریافت نتیجه', 'نتیجهٔ نهایی در پروندهٔ شما قرار می‌گیرد.']].map(([title, text], index) => <li key={title}><span>{formatNumber(index + 1)}</span><div><h3>{title}</h3><p>{text}</p></div></li>)}</ol></section>
+        <section className="app-panel detail-faq"><h2>پیش از ثبت درخواست</h2><div className="faq-list">
+          <details><summary>زمان انجام خدمت از چه زمانی محاسبه می‌شود؟<ChevronDown size={17} aria-hidden="true" /></summary><p>زمان تقریبی این خدمت {formatNumber(service.estCompletionDays)} روز کاری است. زمان نهایی به تأیید و تکمیل مدارک و روند بررسی پرونده بستگی دارد.</p></details>
+          <details><summary>وضعیت پرونده را کجا ببینم؟<ChevronDown size={17} aria-hidden="true" /></summary><p>با کد رهگیری در صفحهٔ پیگیری درخواست، یا پس از ورود از کارتابل خود، روند پرونده و پیام‌های کارشناس را دنبال کنید.</p></details>
+        </div></section>
       </div>
-
-      {/* Main content grid */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
-        
-        {/* Left Col: Required Documents */}
-        <div className="md:col-span-7 bg-white p-6 sm:p-8 rounded-3xl border border-gray-100 shadow-sm space-y-6">
-          <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-[#9c27b0]" />
-            <span>مدارک مورد نیاز جهت بارگذاری</span>
-          </h3>
-          <p className="text-xs text-gray-400">جهت شروع فرآیند اداری، بارگذاری مدارک زیر با کیفیت بالا و به صورت خوانا الزامی می‌باشد:</p>
-
-          <div className="space-y-3">
-            {(Array.isArray(service.requiredDocuments) && service.requiredDocuments.length > 0 ? service.requiredDocuments : ['کارت ملی هوشمند']).map((doc, idx) => (
-              <div key={idx} className="flex items-start gap-3 bg-slate-50 p-3 rounded-xl border border-slate-100">
-                <span className="w-5 h-5 rounded-full bg-purple-50 text-[#9c27b0] border border-purple-100 text-xs font-bold flex items-center justify-center shrink-0">
-                  {idx + 1}
-                </span>
-                <span className="text-xs font-semibold text-gray-700 leading-normal">{doc}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="bg-amber-50/50 p-4 rounded-xl border border-amber-100 text-amber-800 text-xs flex gap-2">
-            <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-            <span>مدارک اسکن شده باید بدون روتوش، خوانا و با فرمت‌های رایج تصویر یا PDF باشند. عکس‌های موبایلی واضح نیز مورد تایید اپراتور است.</span>
-          </div>
-        </div>
-
-        {/* Right Col: FAQ */}
-        <div className="md:col-span-5 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-6">
-          <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-            <HelpCircle className="w-5 h-5 text-[#9c27b0]" />
-            <span>پرسش‌های متداول خدمت</span>
-          </h3>
-
-          <div className="space-y-4">
-            {faqs.map((faq, idx) => (
-              <div key={idx} className="space-y-1 pb-4 border-b border-gray-100 last:border-b-0">
-                <h4 className="text-xs font-bold text-gray-800">{faq.q}</h4>
-                <p className="text-xs text-gray-400 leading-relaxed">{faq.a}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-      </div>
-
+      <aside className="detail-summary app-panel" aria-label="هزینه و ثبت درخواست"><span className="section-kicker">خلاصهٔ خدمت</span><div className="detail-price"><span>هزینه خدمت</span><b>{formatPrice(service.price)}</b></div><div className="summary-line"><Clock3 size={18} aria-hidden="true" /><span>زمان تقریبی انجام</span><b>{formatNumber(service.estCompletionDays)} روز کاری</b></div><div className="summary-line"><FileText size={18} aria-hidden="true" /><span>مدارک مورد نیاز</span><b>{formatNumber(documents.length)} مورد</b></div><button className="primary-button" onClick={onStartRequest}>ثبت درخواست <ArrowLeft size={18} aria-hidden="true" /></button><p className="summary-hint">{isLoggedIn ? 'ابتدا اطلاعات و مدارک را تکمیل می‌کنید؛ سپس فاکتور را می‌بینید.' : 'برای ثبت درخواست، با شماره همراه وارد حساب خود شوید.'}</p><a className="summary-support" href="tel:02188990011"><Headphones size={18} aria-hidden="true" />سؤالی دارید؟ با ما تماس بگیرید</a></aside>
     </div>
-  );
+  </div>;
 }

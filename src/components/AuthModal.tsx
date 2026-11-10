@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Shield, Phone, User as UserIcon, LogIn, X, Mail, KeyRound, ArrowRight, RotateCcw, CheckCircle2, MessageSquare } from 'lucide-react';
 import { User } from '../types.js';
 import { setToken, getToken, apiFetch } from '../utils/api.js';
@@ -11,6 +11,15 @@ interface AuthModalProps {
 }
 
 export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModalProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    const previousFocus = document.activeElement;
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector<HTMLInputElement>('#auth-phone, #auth-otp')?.focus();
+    return () => { dialog.close(); if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus(); };
+  }, [isOpen]);
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [isRegister, setIsRegister] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -191,22 +200,23 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-fade-in rtl-dir">
+    <dialog ref={dialogRef} className="auth-dialog rtl-dir" aria-labelledby="auth-title" onCancel={event => { event.preventDefault(); onClose(); }}>
       <div className="bg-white max-w-md w-full rounded-3xl shadow-2xl border border-slate-100 overflow-hidden relative">
         
         {/* Top Header Pattern Bar */}
-        <div className="bg-gradient-to-r from-[#7b1fa2] via-[#9c27b0] to-purple-800 p-4 text-white flex items-center justify-between">
+        <div className="auth-header flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center backdrop-blur-xs">
               <Shield className="w-4 h-4 text-amber-300" />
             </div>
             <div>
-              <h3 className="text-xs font-black">احراز هویت پیامکی هوشمند</h3>
-              <p className="text-[10px] text-purple-200">ورود متقاضیان خدمات — وب‌سرویس پیامک رسمی امیرانت</p>
+              <h3 className="text-xs font-black">حساب کاربری امیرانت</h3>
+              <p className="text-[10px] text-purple-200">ثبت درخواست و پیگیری پرونده‌ها</p>
             </div>
           </div>
           <button
             onClick={onClose}
+            aria-label="بستن پنجره ورود"
             className="p-1.5 hover:bg-white/20 text-white/80 hover:text-white rounded-xl transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -218,7 +228,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
 
           {/* Heading */}
           <div className="text-center space-y-1.5">
-            <h2 className="text-lg font-black text-slate-900">
+            <h2 id="auth-title" className="text-lg font-black text-slate-900">
               {step === 'phone'
                 ? isRegister ? 'ثبت‌نام در پیشخوان امیرانت' : 'ورود با رمز یکبار مصرف'
                 : 'تایید شماره تلفن همراه'}
@@ -240,7 +250,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
 
           {/* Alert Messages */}
           {error && (
-            <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-xl text-right font-medium">
+            <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-xl text-right font-medium">
               {error}
             </div>
           )}
@@ -259,7 +269,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
               {/* Phone Number Input */}
               <div className="space-y-1.5">
                 <div className="flex justify-between items-center text-xs">
-                  <label className="font-bold text-slate-700">شماره تلفن همراه:</label>
+                  <label htmlFor="auth-phone" className="font-bold text-slate-700">شماره تلفن همراه:</label>
                   <span className="text-[10px] text-slate-400 font-medium">۱۱ رقم، با پیش‌شماره ۰۹</span>
                 </div>
                 <div className="relative">
@@ -267,6 +277,8 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                     <Phone className="w-4 h-4" />
                   </span>
                   <input
+                    id="auth-phone"
+                    autoComplete="tel"
                     type="tel"
                     maxLength={11}
                     value={phoneNumber}
@@ -285,9 +297,11 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                 <div className="space-y-3 pt-1 border-t border-slate-100 animate-fade-in">
                   <div className="grid grid-cols-2 gap-2.5">
                     <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">نام:</label>
+                      <label htmlFor="auth-first-name" className="text-xs font-bold text-slate-700">نام:</label>
                       <input
                         type="text"
+                        id="auth-first-name"
+                        autoComplete="given-name"
                         value={firstName}
                         onChange={(e) => setFirstName(e.target.value)}
                         placeholder="آرمان"
@@ -297,9 +311,11 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                     </div>
                     
                     <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">نام خانوادگی:</label>
+                      <label htmlFor="auth-last-name" className="text-xs font-bold text-slate-700">نام خانوادگی:</label>
                       <input
                         type="text"
+                        id="auth-last-name"
+                        autoComplete="family-name"
                         value={lastName}
                         onChange={(e) => setLastName(e.target.value)}
                         placeholder="رضایی"
@@ -310,13 +326,15 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700">آدرس ایمیل (اختیاری):</label>
+                    <label htmlFor="auth-email" className="text-xs font-bold text-slate-700">آدرس ایمیل (اختیاری):</label>
                     <div className="relative">
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
                         <Mail className="w-3.5 h-3.5" />
                       </span>
                       <input
                         type="email"
+                        id="auth-email"
+                        autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="user@example.com"
@@ -401,7 +419,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
               {/* OTP Input Field */}
               <div className="space-y-1.5">
                 <div className="flex justify-between items-center text-xs">
-                  <label className="font-bold text-slate-700 flex items-center gap-1">
+                  <label htmlFor="auth-otp" className="font-bold text-slate-700 flex items-center gap-1">
                     <KeyRound className="w-3.5 h-3.5 text-[#9c27b0]" />
                     <span>کد تایید ۵ رقمی:</span>
                   </label>
@@ -413,6 +431,9 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                 <input
                   type="text"
                   maxLength={5}
+                  id="auth-otp"
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
                   placeholder="• • • • •"
@@ -477,6 +498,6 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
             </div>
           )}        </div>
       </div>
-    </div>
+    </dialog>
   );
 }
