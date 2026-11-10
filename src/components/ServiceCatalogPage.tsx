@@ -21,8 +21,6 @@ interface ServiceCatalogPageProps {
   onSelectService: (service: Service) => void;
   onStartRequest?: (service: Service) => void;
   onBackToHome: () => void;
-  isLoggedIn: boolean;
-  onOpenAuth: () => void;
 }
 
 type SortOption = 'default' | 'price-asc' | 'price-desc' | 'days-asc' | 'days-desc' | 'alphabetical';
@@ -37,9 +35,7 @@ export default function ServiceCatalogPage({
   categories,
   onSelectService,
   onStartRequest,
-  onBackToHome,
-  isLoggedIn,
-  onOpenAuth
+  onBackToHome
 }: ServiceCatalogPageProps) {
   const params = useSearchParams();
   const selectedCategory = params?.get('category') || 'همه';
@@ -139,11 +135,7 @@ export default function ServiceCatalogPage({
 
   const handleActionClick = (service: Service, directStart = false) => {
     if (directStart && onStartRequest) {
-      if (!isLoggedIn) {
-        onOpenAuth();
-      } else {
-        onStartRequest(service);
-      }
+      onStartRequest(service);
     } else {
       onSelectService(service);
     }

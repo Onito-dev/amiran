@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import Navbar from './components/Navbar.js';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -17,17 +17,23 @@ const StaffPortal = lazy(() => import('./components/StaffPortal.js'));
 const RequestWizard = lazy(() => import('./components/RequestWizard.js'));
 const DashboardUser = lazy(() => import('./components/DashboardUser.js'));
 import { User, Service, ServiceRequest, Notification } from './types.js';
-import { apiFetch, getToken, setToken } from './utils/api.js';
+import { apiFetch, getToken, setToken, captureReferral } from './utils/api.js';
 import { ShieldCheck } from 'lucide-react';
 
 export default function App({ staffPortal = false, initialService }: { staffPortal?: boolean; initialService?: Service }) {
   const router = useRouter();
   const pathname = usePathname() || '/';
   const searchParams = useSearchParams();
+  useEffect(() => { void captureReferral(); }, [searchParams]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [services, setServices] = useState<Service[]>(initialService ? [initialService] : []);
   const [categories, setCategories] = useState<string[]>([]);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
+
+  const [requestsLoading, setRequestsLoading] = useState(false);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
+  const requestGeneration = useRef(0);
+  const requestsInFlight = useRef(0);
 
   // The address is the source of truth: links survive refresh and browser history.
   const activeView = pathname === '/services' ? 'catalog'
@@ -47,6 +53,13 @@ export default function App({ staffPortal = false, initialService }: { staffPort
   const isStaffPortal = staffPortal || pathname.startsWith('/admin');
   // false until the stored session has been validated (prevents a login flash)
   const [sessionChecked, setSessionChecked] = useState(false);
+
+  // Keep the chosen service in the URL while authentication is completed.
+  useEffect(() => {
+    if (activeView === 'request-wizard' && sessionChecked && !currentUser) {
+      setShowAuthModal(true);
+    }
+  }, [pathname, activeView, sessionChecked, currentUser]);
 
   const navigateTo = (view: 'home' | 'catalog' | 'service-detail' | 'request-wizard' | 'dashboard', service: Service | null = null, query = '') => {
     const destination = view === 'home' ? '/' : view === 'catalog' ? `/services${query ? `?q=${encodeURIComponent(query)}` : ''}`
@@ -87,14 +100,6 @@ export default function App({ staffPortal = false, initialService }: { staffPort
         setCatalogError(true);
       }
 
-      // Requests are user-scoped now; only fetched with a valid session
-      if (getToken()) {
-        const reqResponse = await apiFetch('/api/v1/requests');
-        const reqData = await reqResponse.json();
-        if (reqResponse.ok) {
-          setRequests(reqData.requests);
-        }
-      }
     } catch (err) {
       setCatalogError(true);
       console.error("Error fetching data from API", err);
@@ -158,31 +163,62 @@ export default function App({ staffPortal = false, initialService }: { staffPort
     fetchNotifications();
   }, [currentUser?.id]);
 
-  // Sync / refresh requests periodically or on specific actions
-  const refreshRequests = async () => {
+  // Fetch on authentication and keep staff cases current across browser sessions.
+  const loadRequests = useCallback(async (signal?: AbortSignal, background = false) => {
+    if (!currentUser?.id || (background && requestsInFlight.current > 0)) return;
+    const generation = ++requestGeneration.current;
+    ++requestsInFlight.current;
+    if (!background) setRequestsLoading(true);
     try {
-      const res = await apiFetch('/api/v1/requests');
+      const res = await apiFetch('/api/v1/requests', { signal, cache: 'no-store' });
       const data = await res.json();
-      if (res.ok) {
+      if (!res.ok) throw new Error(data.error || 'خطا در دریافت درخواست‌ها');
+      if (generation === requestGeneration.current && !signal?.aborted) {
         setRequests(data.requests);
-      }
-      fetchNotifications();
-      // Also refresh current user profile to keep wallet updated
-      if (currentUser?.id) {
-        try {
-          const uRes = await apiFetch(`/api/v1/users/${currentUser.id}`);
-          if (uRes.ok) {
-            const uData = await uRes.json();
-            if (uData.user) {
-              setCurrentUser((prev) => prev ? { ...prev, ...uData.user } : uData.user);
-            }
-          }
-        } catch (e) {
-          // ignore user refresh error
-        }
+        setRequestsError(null);
       }
     } catch (err) {
-      console.error("Error refreshing requests", err);
+      if (generation === requestGeneration.current && !signal?.aborted) {
+        setRequestsError(err instanceof Error ? err.message : 'ارتباط با سرور برقرار نشد');
+      }
+    } finally {
+      --requestsInFlight.current;
+      if (generation === requestGeneration.current && !signal?.aborted) setRequestsLoading(false);
+    }
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    setRequests([]);
+    setRequestsError(null);
+    if (!currentUser?.id) return;
+    const controller = new AbortController();
+    void loadRequests(controller.signal);
+    const refresh = () => { if (!document.hidden) void loadRequests(controller.signal, true); };
+    const interval = isStaffPortal || activeView === 'dashboard' ? window.setInterval(refresh, 3000) : undefined;
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      controller.abort();
+      ++requestGeneration.current;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [currentUser?.id, isStaffPortal, activeView, loadRequests]);
+
+  const refreshRequests = async () => {
+    await loadRequests();
+    void fetchNotifications();
+    if (currentUser?.id) {
+      try {
+        const res = await apiFetch(`/api/v1/users/${currentUser.id}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.user) setCurrentUser(prev => prev ? { ...prev, ...data.user } : prev);
+        }
+      } catch { /* Profile refresh must not hide case updates. */ }
     }
   };
 
@@ -230,11 +266,7 @@ export default function App({ staffPortal = false, initialService }: { staffPort
   };
 
   const handleStartRequestWizard = () => {
-    if (!currentUser) {
-      setShowAuthModal(true);
-    } else {
-      navigateTo('request-wizard', selectedService);
-    }
+    navigateTo('request-wizard', selectedService);
   };
 
   const handleSendMessage = async (requestId: string, content: string, attachmentName?: string, attachmentUrl?: string) => {
@@ -253,11 +285,16 @@ export default function App({ staffPortal = false, initialService }: { staffPort
         })
       });
 
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || 'ثبت تغییرات انجام نشد');
+      }
       if (response.ok) {
         await refreshRequests();
       }
     } catch (err) {
       console.error("Error sending message", err);
+      if (currentUser.role === 'admin') throw err;
     }
   };
 
@@ -268,6 +305,10 @@ export default function App({ staffPortal = false, initialService }: { staffPort
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || 'ثبت تغییرات انجام نشد');
+      }
       if (response.ok) {
         await refreshRequests();
         setNotifications((prev) => [
@@ -283,6 +324,7 @@ export default function App({ staffPortal = false, initialService }: { staffPort
       }
     } catch (err) {
       console.error("Error updating status", err);
+      throw err;
     }
   };
 
@@ -353,6 +395,9 @@ export default function App({ staffPortal = false, initialService }: { staffPort
           onAddService={handleAddService}
           onEditService={handleEditService}
           onDeleteService={handleDeleteService}
+          requestsLoading={requestsLoading}
+          requestsError={requestsError}
+          onRefreshRequests={loadRequests}
           onUpdateStatus={handleUpdateStatus}
           onSendMessage={handleSendMessage}
         />
@@ -425,8 +470,6 @@ export default function App({ staffPortal = false, initialService }: { staffPort
                 navigateTo('request-wizard', service);
               }}
               onBackToHome={() => navigateTo('home')}
-              isLoggedIn={currentUser !== null}
-              onOpenAuth={() => setShowAuthModal(true)}
             />
           )}
 
@@ -436,7 +479,6 @@ export default function App({ staffPortal = false, initialService }: { staffPort
               onBack={() => navigateTo('catalog')}
               onStartRequest={handleStartRequestWizard}
               isLoggedIn={currentUser !== null}
-              onOpenAuth={() => setShowAuthModal(true)}
             />
           )}
 

@@ -1,5 +1,34 @@
 import { pgTable, serial, text, integer, boolean, timestamp, jsonb, customType } from 'drizzle-orm/pg-core';
 
+export const referralSettings = pgTable('referral_settings', {
+  id: integer('id').primaryKey(), enabled: boolean('enabled').notNull().default(false),
+  reward: integer('reward').notNull().default(0),
+});
+export const referralLinks = pgTable('referral_links', {
+  userId: text('user_id').primaryKey(), code: text('code').notNull().unique(),
+  enabled: boolean('enabled').notNull().default(true),
+});
+export const referralVisits = pgTable('referral_visits', {
+  token: text('token').primaryKey(), referrerId: text('referrer_id').notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+});
+export const referralRewards = pgTable('referral_rewards', {
+  customerId: text('customer_id').primaryKey(), referrerId: text('referrer_id').notNull(),
+  amount: integer('amount').notNull(), createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+export const discountCodes = pgTable('discount_codes', {
+  code: text('code').primaryKey(), kind: text('kind').notNull(), value: integer('value').notNull(),
+  cap: integer('cap'), minAmount: integer('min_amount').notNull().default(0),
+  maxUses: integer('max_uses'), perUserLimit: integer('per_user_limit').notNull().default(1),
+  serviceId: text('service_id'), startsAt: timestamp('starts_at'), expiresAt: timestamp('expires_at'),
+  enabled: boolean('enabled').notNull().default(true),
+});
+export const discountUses = pgTable('discount_uses', {
+  requestId: text('request_id').primaryKey(), code: text('code').notNull(),
+  userId: text('user_id').notNull(), amount: integer('amount').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
 // bytea column type for binary file storage
 export const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType() {

@@ -8,10 +8,9 @@ interface ServiceDetailProps {
   onBack: () => void;
   onStartRequest: () => void;
   isLoggedIn: boolean;
-  onOpenAuth: () => void;
 }
 
-export default function ServiceDetail({ service, onBack, onStartRequest, isLoggedIn, onOpenAuth }: ServiceDetailProps) {
+export default function ServiceDetail({ service, onBack, onStartRequest, isLoggedIn }: ServiceDetailProps) {
   // Static mock FAQ list for any service to enrich layout
   const faqs = [
     { q: "آیا برای انجام این خدمت نیاز به مراجعه حضوری است؟", a: "خیر، فرآیند امیرانت به صورت صد در صد آنلاین است. کلیه کارشناسان ما به عنوان وکیل ثبتی و اداری شما کارهای فیزیکی را به نمایندگی انجام می‌دهند." },
@@ -66,7 +65,7 @@ export default function ServiceDetail({ service, onBack, onStartRequest, isLogge
           </div>
           
           <button
-            onClick={isLoggedIn ? onStartRequest : onOpenAuth}
+            onClick={onStartRequest}
             className="w-full bg-[#9c27b0] hover:bg-purple-800 text-white font-extrabold py-3 rounded-xl shadow-md shadow-purple-900/15 text-xs transition-all cursor-pointer"
           >
             {isLoggedIn ? 'شروع فرآیند ثبت درخواست' : 'ورود جهت شروع درخواست'}

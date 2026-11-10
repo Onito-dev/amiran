@@ -20,6 +20,9 @@ export interface DynamicFormField {
   type: 'text' | 'number' | 'textarea' | 'select';
   required: boolean;
   options?: string[];
+  minLength?: number;
+  maxLength?: number;
+  digitsOnly?: boolean;
 }
 
 export interface Service {
@@ -66,6 +69,9 @@ export interface Message {
 }
 
 export interface Invoice {
+  originalAmount?: number;
+  discountAmount?: number;
+  discountCode?: string;
   id: string;
   invoiceNumber: string;
   amount: number;

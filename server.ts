@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { validateFormSchema, validateFormData } from './src/lib/form-validation';
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -17,6 +18,9 @@ import {
 import { users, services, serviceRequests, notifications, sessions, otpCodes, paymentSessions, caseFiles } from "./src/db/schema";
 import { eq, sql, lt, and, inArray, isNull } from "drizzle-orm";
 import { initDatabaseIfNeeded } from "./src/db/init";
+import { registerPromotionRoutes, rewardReferral, quoteDiscount } from './src/promotions-api';
+import { discountUses } from './src/db/schema';
+import { settleWalletRequest } from './src/wallet-payment';
 
 // Initialize Gemini API Client lazily
 let ai: GoogleGenAI | null = null;
@@ -196,6 +200,8 @@ function requireRole(...allowedRoles: string[]) {
     next();
   };
 }
+
+registerPromotionRoutes(app, authenticate, requireRole('admin'), rateLimiter(30));
 
 // ----------------------------------------------------
 // REAL FILE UPLOADS (stored as bytea in the case_files table)
@@ -810,7 +816,10 @@ app.post("/api/v1/auth/verify-otp", rateLimiter(25, 60000), async (req, res) => 
   }
 
   try {
-    const userList = await db.select().from(users).where(eq(users.phoneNumber, phoneNumber));
+    const authenticatedUser = await db.transaction(async (tx) => {
+    // Serialize account creation for this verified number across instances.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${phoneNumber}))`);
+    const userList = await tx.select().from(users).where(eq(users.phoneNumber, phoneNumber));
     let user = userList[0];
 
     if (!user) {
@@ -828,16 +837,21 @@ app.post("/api/v1/auth/verify-otp", rateLimiter(25, 60000), async (req, res) => 
         dateJoined: new Date().toLocaleDateString("fa-IR"),
         walletBalance: 0,
       };
-      const result = await db.insert(users).values(newUser).returning();
+      const result = await tx.insert(users).values(newUser).returning();
       user = result[0];
+      await rewardReferral(tx, req, user.uid);
     } else if (isRegister && (firstName || lastName)) {
       const updateData: any = {};
       if (firstName) updateData.firstName = sanitizeInput(firstName);
       if (lastName) updateData.lastName = sanitizeInput(lastName);
       if (email) updateData.email = sanitizeInput(email);
-      await db.update(users).set(updateData).where(eq(users.uid, user.uid));
+      await tx.update(users).set(updateData).where(eq(users.uid, user.uid));
       user = { ...user, ...updateData };
     }
+    return user;
+    });
+    const user = authenticatedUser;
+    res.clearCookie('amirant_referral', { path: '/' });
 
     // Issue a real server-side session token (7-day TTL)
     const sessionToken = generateSessionToken();
@@ -909,61 +923,8 @@ app.post("/api/v1/auth/logout", authenticate, async (req, res) => {
 });
 
 app.post("/api/v1/auth/register", rateLimiter(10, 60000), async (req, res) => {
-  let { phoneNumber, firstName, lastName, email } = req.body;
-  if (!phoneNumber || !firstName || !lastName) {
-    return res.status(400).json({ error: "تلفن همراه، نام و نام خانوادگی الزامی هستند" });
-  }
-
-  phoneNumber = sanitizeInput(phoneNumber);
-  firstName = sanitizeInput(firstName);
-  lastName = sanitizeInput(lastName);
-  if (email) email = sanitizeInput(email);
-
-  if (!isValidIranianMobile(phoneNumber)) {
-    return res.status(400).json({ error: "فرمت شماره همراه وارد شده معتبر نیست (مثال: 09123456789)" });
-  }
-
-  try {
-    const exists = await db.select().from(users).where(eq(users.phoneNumber, phoneNumber));
-    if (exists.length > 0) {
-      return res.status(400).json({ error: "کاربری با این شماره همراه قبلاً ثبت نام کرده است" });
-    }
-
-    const uid = "user-" + Math.random().toString(36).substring(2, 11);
-    const newUser = {
-      uid,
-      phoneNumber,
-      email: email || null,
-      firstName,
-      lastName,
-      role: "customer" as const,
-      dateJoined: new Date().toLocaleDateString("fa-IR"),
-      walletBalance: 0,
-    };
-    const result = await db.insert(users).values(newUser).returning();
-    const user = result[0];
-
-    res.json({
-      message: "ثبت نام با موفقیت انجام شد",
-      user: {
-        id: user.uid,
-        phoneNumber: user.phoneNumber,
-        email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        role: user.role,
-        dateJoined: user.dateJoined,
-        walletBalance: 0,
-        nationalId: user.nationalId || "",
-        address: user.address || "",
-        postalCode: user.postalCode || "",
-      },
-      token: null,
-    });
-  } catch (err) {
-    console.error("Register API Error:", err);
-    res.status(500).json({ error: "خطا در ثبت نام و ذخیره مشخصات" });
-  }
+  // All new accounts must pass the same OTP flow before referral rewards.
+  res.status(410).json({ error: 'برای ثبت‌نام، ابتدا کد پیامکی درخواست کنید و شماره همراه را تأیید کنید.' });
 });
 
 // 2. Public case tracking (no login required)
@@ -1041,6 +1002,8 @@ app.get("/api/v1/services", async (req, res) => {
 
 app.post("/api/v1/services", authenticate, requireRole("admin"), async (req, res) => {
   const { title, description, price, estCompletionDays, category, requiredDocuments, formSchema, icon } = req.body;
+  const schemaError = validateFormSchema(formSchema ?? []);
+  if (schemaError) return res.status(400).json({ error: schemaError });
   if (!title || !description || !price || !category) {
     return res.status(400).json({ error: "فیلدهای اجباری پر نشده‌اند" });
   }
@@ -1070,6 +1033,10 @@ app.post("/api/v1/services", authenticate, requireRole("admin"), async (req, res
 
 app.put("/api/v1/services/:id", authenticate, requireRole("admin"), async (req, res) => {
   const { id } = req.params;
+  if (req.body.formSchema !== undefined) {
+    const schemaError = validateFormSchema(req.body.formSchema);
+    if (schemaError) return res.status(400).json({ error: schemaError });
+  }
   try {
     await db.update(services).set(req.body).where(eq(services.id, id));
     const updated = await db.select().from(services).where(eq(services.id, id));
@@ -1096,6 +1063,7 @@ app.delete("/api/v1/services/:id", authenticate, requireRole("admin"), async (re
 
 // 3. Requests APIs
 app.get("/api/v1/requests", authenticate, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   try {
     // SECURITY: staff see all cases; customers only ever see their own.
     // The scope filter is pushed into SQL so we never load the whole table.
@@ -1137,7 +1105,7 @@ app.get("/api/v1/requests", authenticate, async (req, res) => {
 });
 
 app.post("/api/v1/requests", authenticate, async (req, res) => {
-  const { serviceId, customerId, formData, invoiceAmount } = req.body;
+  const { serviceId, customerId, formData, discountCode } = req.body;
   if (!serviceId || !customerId) {
     return res.status(400).json({ error: "اطلاعات ناقص است" });
   }
@@ -1150,8 +1118,13 @@ app.post("/api/v1/requests", authenticate, async (req, res) => {
       service = allServices.find((s) => s.id === serviceId || s.title === serviceId);
     }
 
-    if (!service) {
+    if (!service || !service.isActive) {
       return res.status(404).json({ error: "خدمت مورد نظر در سامانه یافت نشد" });
+    }
+
+    const validation = validateFormData(service.formSchema as Service['formSchema'], formData);
+    if (Object.keys(validation.errors).length) {
+      return res.status(400).json({ error: Object.values(validation.errors)[0], fieldErrors: validation.errors });
     }
 
     // SECURITY: the case owner is always the authenticated caller. Operators
@@ -1198,7 +1171,7 @@ app.post("/api/v1/requests", authenticate, async (req, res) => {
       customerPhone: customer.phoneNumber,
       status: "pending",
       currentStep: 2, // Proceed to document upload
-      formData: formData || {},
+      formData: { ...formData, ...validation.values },
       documents: [],
       timeline: [
         {
@@ -1213,7 +1186,7 @@ app.post("/api/v1/requests", authenticate, async (req, res) => {
       invoice: {
         id: "inv-" + Math.random().toString(36).substring(2, 7),
         invoiceNumber: invoiceNum,
-        amount: invoiceAmount || service.price,
+        amount: service.price,
         status: "unpaid" as const,
         created_at: timestamp,
       },
@@ -1221,7 +1194,17 @@ app.post("/api/v1/requests", authenticate, async (req, res) => {
       updatedAt: timestamp,
     };
 
-    await db.insert(serviceRequests).values(newRequest);
+    try {
+      await db.transaction(async (tx) => {
+        const quote = await quoteDiscount(tx, discountCode, service.id, service.price, customer.uid);
+        Object.assign(newRequest.invoice, quote);
+        await tx.insert(serviceRequests).values(newRequest);
+        if (quote.discountCode) await tx.insert(discountUses).values({ requestId: id, code: quote.discountCode, userId: customer.uid, amount: quote.discountAmount });
+      });
+    } catch (error) {
+      if (discountCode && error instanceof Error && !('code' in error)) return res.status(400).json({ error: error.message });
+      throw error;
+    }
 
     // Attach any pre-uploaded files (uploaded before the case existed) to it
     const pendingFileIds = Array.isArray(formData?.__pendingFileIds)
@@ -1244,10 +1227,11 @@ app.post("/api/v1/requests", authenticate, async (req, res) => {
 // Update Wizard Step & Upload Documents
 app.post("/api/v1/requests/:id/documents", authenticate, async (req, res) => {
   const { id } = req.params;
-  const { documents } = req.body;
+  const { documents } = req.body || {};
 
   try {
-    const reqList = await db.select().from(serviceRequests).where(eq(serviceRequests.id, id));
+    const outcome = await db.transaction(async tx => {
+    const reqList = await tx.select().from(serviceRequests).where(eq(serviceRequests.id, id)).for('update');
     const targetReq = reqList[0];
     if (!targetReq) {
       return res.status(404).json({ error: "درخواست یافت نشد" });
@@ -1255,6 +1239,30 @@ app.post("/api/v1/requests/:id/documents", authenticate, async (req, res) => {
 
     if (!canAccessRequest((req as any).authUser, targetReq)) {
       return res.status(403).json({ error: "شما به این پرونده دسترسی ندارید." });
+    }
+
+    if (!['pending', 'waiting_for_documents', 'under_review', 'in_progress'].includes(targetReq.status)) {
+      return res.status(409).json({ error: "امکان تغییر مدارک این پرونده بسته شده وجود ندارد." });
+    }
+    if (!Array.isArray(documents) || documents.length === 0 || documents.length > 20 ||
+        documents.some((doc: any) => !doc || typeof doc.name !== 'string' || !doc.name.trim() ||
+          typeof doc.url !== 'string' || !/^\/api\/v1\/files\/[a-zA-Z0-9_-]+$/.test(doc.url))) {
+      return res.status(400).json({ error: "فهرست مدارک ارسالی معتبر نیست." });
+    }
+    const existingDocs = targetReq.documents as any[];
+    const replacementIds = documents.map((doc: any) => doc.replaceDocumentId).filter(Boolean);
+    if (new Set(replacementIds).size !== replacementIds.length || replacementIds.some((docId: unknown) =>
+      !existingDocs.some(doc => doc.id === docId && doc.uploadedBy === targetReq.customerId &&
+        !doc.isFinalResult && !doc.id.startsWith('doc-res-') && doc.url !== (targetReq.formData as any)?._finalDocument?.url))) {
+      return res.status(400).json({ error: "مدرک انتخاب‌شده برای جایگزینی معتبر نیست." });
+    }
+    const me = (req as any).authUser;
+    for (const doc of documents) {
+      const [file] = await tx.select({ uploadedBy: caseFiles.uploadedBy, requestId: caseFiles.requestId })
+        .from(caseFiles).where(eq(caseFiles.id, doc.url.split('/').pop())).for('update');
+      if (!file || file.uploadedBy !== me.uid || (file.requestId && file.requestId !== id)) {
+        return res.status(403).json({ error: "فایل بارگذاری‌شده معتبر نیست یا به شما تعلق ندارد." });
+      }
     }
 
     const uploadedDocs = documents.map((doc: any) => ({
@@ -1268,24 +1276,28 @@ app.post("/api/v1/requests/:id/documents", authenticate, async (req, res) => {
       uploadedBy: targetReq.customerId,
     }));
 
-    const updatedDocuments = [...(targetReq.documents as any[]), ...uploadedDocs];
+    const updatedDocuments = [...existingDocs.filter(doc => !replacementIds.includes(doc.id)), ...uploadedDocs];
+    const nextStatus = targetReq.status === 'waiting_for_documents' && !updatedDocuments.some(doc => doc.status === 'rejected')
+      ? ((targetReq.invoice as any)?.status === 'paid' ? 'under_review' : 'pending') : targetReq.status;
+    const nextStep = targetReq.status === 'pending' ? Math.max(targetReq.currentStep, 3) : targetReq.currentStep;
     const timestamp = new Date().toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }) + " " + new Date().toLocaleDateString("fa-IR");
     const updatedTimeline = [
       ...(targetReq.timeline as any[]),
       {
         id: "t-" + Math.random().toString(36).substring(2, 7),
-        status: "pending",
-        title: "بارگذاری مدارک هویتی و فنی",
-        description: `تعداد ${uploadedDocs.length} مدرک هویتی با موفقیت بارگذاری شد. درخواست در انتظار بازبینی و پرداخت است.`,
+        status: nextStatus,
+        title: replacementIds.length ? "اصلاح و بارگذاری مجدد مدارک" : "بارگذاری مدارک هویتی و فنی",
+        description: `تعداد ${uploadedDocs.length} مدرک ثبت شد. ${nextStatus === 'pending' ? 'درخواست در انتظار بازبینی و پرداخت است.' : nextStatus === 'waiting_for_documents' ? 'سایر مدارک ناقص نیز باید اصلاح شوند.' : 'مدارک برای بررسی کارشناس ارسال شد.'}`,
         timestamp,
       },
     ];
 
-    await db
+    await tx
       .update(serviceRequests)
       .set({
         documents: updatedDocuments,
-        currentStep: 3,
+        currentStep: nextStep,
+        status: nextStatus,
         timeline: updatedTimeline,
         updatedAt: timestamp,
       })
@@ -1294,12 +1306,18 @@ app.post("/api/v1/requests/:id/documents", authenticate, async (req, res) => {
     const updatedReq = {
       ...targetReq,
       documents: updatedDocuments,
-      currentStep: 3,
+      currentStep: nextStep,
+      status: nextStatus,
       timeline: updatedTimeline,
       updatedAt: timestamp,
     };
 
-    res.json({ message: "مدارک با موفقیت ثبت گردید", request: updatedReq });
+    for (const doc of uploadedDocs) {
+      await tx.update(caseFiles).set({ requestId: id }).where(eq(caseFiles.id, doc.url.split('/').pop()!));
+    }
+    return updatedReq;
+    });
+    if (!res.headersSent) res.json({ message: "مدارک با موفقیت ثبت گردید", request: outcome });
   } catch (err) {
     console.error("Upload Documents Error:", err);
     res.status(500).json({ error: "خطا در ثبت مدارک آپلود شده" });
@@ -1467,7 +1485,14 @@ app.get("/api/v1/payment/zarinpal/config", (req, res) => {
 app.post("/api/v1/payment/zarinpal/request", authenticate, async (req, res) => {
   const { type, targetId, amount, description, mobile, email, callbackUrl } = req.body || {};
   const me = (req as any).authUser;
-  const numAmount = Number(amount);
+  let numAmount = Number(amount);
+  if (type !== 'wallet') {
+    const [target] = await db.select().from(serviceRequests).where(eq(serviceRequests.id, String(targetId || '')));
+    if (!target || target.customerId !== me.uid) return res.status(403).json({ error: 'دسترسی به فاکتور مجاز نیست.' });
+    const invoice = target.invoice as Invoice | null;
+    if (!invoice || invoice.status !== 'unpaid') return res.status(400).json({ error: 'فاکتور قابل پرداخت نیست.' });
+    numAmount = invoice.amount;
+  }
 
   if (!numAmount || numAmount <= 0) {
     return res.status(400).json({ error: "مبلغ ارسالی نامعتبر است" });
@@ -1568,7 +1593,7 @@ app.post("/api/v1/payment/zarinpal/verify", authenticate, async (req, res) => {
   }
 
   const session = await getPaymentSession(authority);
-  const verifyAmount = Number(amount || session?.amount || 0);
+  const verifyAmount = Number(session?.amount || amount || 0);
 
   // SECURITY: an authority may only be verified by the user who created it.
   if (session && session.userId !== me.uid) {
@@ -1584,26 +1609,25 @@ app.post("/api/v1/payment/zarinpal/verify", authenticate, async (req, res) => {
 
   // Simulated (A000) authorities only ever exist in dev environments without
   // a configured merchant. In production this path is hard-blocked.
-  if (authority.startsWith("A000")) {
-    if (PAYMENTS_CONFIGURED) {
+  const isSimulated = authority.startsWith("A000");
+  if (isSimulated) {
+    if (IS_PRODUCTION || PAYMENTS_CONFIGURED || !session) {
       return res.status(400).json({ success: false, code: -1, error: "شناسه تراکنش نامعتبر است." });
     }
-    // (unreachable in production — PAYMENTS_CONFIGURED is enforced above)
-    if (session) {
-      await updatePaymentSession(authority, { status: "verified", refId: "ZP-SIM-" + crypto.randomInt(10000000, 99999999) });
-    }
-    const refId = "ZP-SIM-" + crypto.randomInt(10000000, 99999999);
-    return res.json({ success: true, code: 100, refId, message: "تراکنش آزمایشی (محیط توسعه) تایید شد." });
   }
 
-  if (!PAYMENTS_CONFIGURED) {
+  if (!isSimulated && !PAYMENTS_CONFIGURED) {
     return res.status(503).json({ success: false, error: "درگاه پرداخت هنوز پیکربندی نشده است." });
   }
 
   // FAIL CLOSED: the gateway response (or nothing) is the only source of truth.
   // Rejections, unknown transactions AND network errors all abort with no
   // invoice marked paid and no wallet credited.
-  const verifyResult = await zarinpalVerify(authority, verifyAmount);
+  // Development payments must settle through the same database path as real
+  // payments so a successful top-up survives logout and page reloads.
+  const verifyResult = isSimulated
+    ? { ok: true, code: 100, refId: "ZP-SIM-" + crypto.randomInt(10000000, 99999999), cardPan: "" }
+    : await zarinpalVerify(authority, verifyAmount);
   if (!verifyResult.ok) {
     return res.status(400).json({
       success: false,
@@ -1632,7 +1656,7 @@ app.post("/api/v1/payment/zarinpal/verify", authenticate, async (req, res) => {
   }
 
   // A. Wallet Recharge Handler
-  const effectiveType = type || session?.type;
+  const effectiveType = session?.type || type;
   if (effectiveType === "wallet") {
     // SECURITY: wallet credit goes to the session owner recorded at payment
     // request time — never to a caller-supplied id.
@@ -1641,8 +1665,8 @@ app.post("/api/v1/payment/zarinpal/verify", authenticate, async (req, res) => {
       const userList = await db.select().from(users).where(eq(users.uid, targetUserId));
       let newBalance = verifyAmount;
       if (userList.length > 0) {
-        newBalance = (userList[0].walletBalance || 0) + verifyAmount;
-        await db.update(users).set({ walletBalance: newBalance }).where(eq(users.uid, targetUserId));
+        const [credited] = await db.update(users).set({ walletBalance: sql`${users.walletBalance} + ${verifyAmount}` }).where(eq(users.uid, targetUserId)).returning();
+        newBalance = credited.walletBalance;
       } else {
         await db.insert(users).values({
           uid: targetUserId,
@@ -1769,6 +1793,16 @@ app.post("/api/v1/requests/:id/pay", authenticate, async (req, res) => {
   const { id } = req.params;
   const { paymentMethod, gatewayAuthority } = req.body || {};
 
+  if (paymentMethod === 'wallet') {
+    try {
+      const result = await settleWalletRequest(id, (req as any).authUser);
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('Wallet payment error:', error);
+      return res.status(500).json({ error: 'خطا در پرداخت از کیف پول؛ دوباره تلاش کنید.' });
+    }
+  }
+
   try {
     const reqList = await db.select().from(serviceRequests).where(eq(serviceRequests.id, id));
     const targetReq = reqList[0];
@@ -1788,41 +1822,7 @@ app.post("/api/v1/requests/:id/pay", authenticate, async (req, res) => {
     let timelineTitle = "";
     let timelineDesc = "";
 
-    if (paymentMethod === "wallet") {
-      const userList = await db.select().from(users).where(eq(users.uid, targetReq.customerId));
-      const currentUserData = userList[0];
-      const currentBal = currentUserData?.walletBalance || 0;
-
-      if (currentBal < invoiceAmount) {
-        return res.status(400).json({
-          error: `موجودی کیف پول شما (${new Intl.NumberFormat("fa-IR").format(currentBal)} تومان) برای پرداخت این فاکتور (${new Intl.NumberFormat("fa-IR").format(invoiceAmount)} تومان) کافی نمی‌باشد.`
-        });
-      }
-
-      const newBal = currentBal - invoiceAmount;
-      await db.update(users).set({ walletBalance: newBal }).where(eq(users.uid, targetReq.customerId));
-
-      payTracking = "WAL-" + Math.floor(10000000 + Math.random() * 90000000).toString();
-      timelineTitle = "پرداخت موفق از طریق کیف پول الکترونیکی";
-      timelineDesc = `مبلغ ${new Intl.NumberFormat("fa-IR").format(invoiceAmount)} تومان از موجودی کیف پول الکترونیکی کسر و درخواست به کارتابل اپراتور ارجاع گردید. شماره سند کیف پول: ${payTracking}`;
-
-      if (invoice) {
-        invoice.paymentMethod = "wallet";
-      }
-
-      try {
-        await db.insert(notifications).values({
-          id: "notif-" + Math.random().toString(36).substring(2, 10),
-          userId: targetReq.customerId,
-          title: "پرداخت پرونده از کیف پول",
-          description: `مبلغ ${new Intl.NumberFormat("fa-IR").format(invoiceAmount)} تومان بابت پرونده «${targetReq.trackingCode}» از کیف پول کسر گردید. مانده موجودی: ${new Intl.NumberFormat("fa-IR").format(newBal)} تومان`,
-          timestamp,
-          read: false,
-        });
-      } catch (e) {
-        console.error("Wallet notification error:", e);
-      }
-    } else if (paymentMethod === "gateway") {
+    if (paymentMethod === "gateway") {
       // SECURITY: a gateway payment must be backed by a verified ZarinPal
       // session for THIS case, settled by this user. No proof → no invoice.
       if (!gatewayAuthority) {
@@ -1934,8 +1934,7 @@ app.post("/api/v1/requests/:id/cancel", authenticate, async (req, res) => {
       const refundAmount = Number(invoice.amount);
       const customerUsers = await db.select().from(users).where(eq(users.uid, targetReq.customerId));
       if (customerUsers[0]) {
-        const curBal = customerUsers[0].walletBalance || 0;
-        await db.update(users).set({ walletBalance: curBal + refundAmount }).where(eq(users.uid, targetReq.customerId));
+        await db.update(users).set({ walletBalance: sql`${users.walletBalance} + ${refundAmount}` }).where(eq(users.uid, targetReq.customerId));
       } else {
         await db.insert(users).values({
           uid: targetReq.customerId,
@@ -2018,6 +2017,28 @@ app.patch("/api/v1/requests/:id/status", authenticate, async (req, res) => {
       return res.status(403).json({ error: "فقط کارشناسان مجاز به تغییر وضعیت پرونده هستند." });
     }
 
+    const actor = (req as any).authUser;
+    const validStatuses = ['pending', 'under_review', 'waiting_for_documents', 'in_progress', 'completed', 'rejected', 'cancelled'];
+    if (actor.role === 'operator' && (typeof status !== 'string' || !status.trim())) {
+      return res.status(400).json({ error: 'انتخاب وضعیت پرونده الزامی است.' });
+    }
+    if (status !== undefined && (typeof status !== 'string' || !validStatuses.includes(status))) {
+      return res.status(400).json({ error: 'وضعیت پرونده معتبر نیست.' });
+    }
+    // A stored result must be attached to the case so the applicant can download it.
+    let resultFileId: string | undefined;
+    if (resultFile) {
+      const match = typeof resultFile.url === 'string' && resultFile.url.match(/^\/api\/v1\/files\/([a-zA-Z0-9-]+)$/);
+      if (!match) return res.status(400).json({ error: 'ابتدا فایل نتیجه نهایی را بارگذاری کنید.' });
+      const [stored] = await db.select().from(caseFiles).where(eq(caseFiles.id, match[1]));
+      if (!stored || (stored.requestId && stored.requestId !== id) || (!stored.requestId && stored.uploadedBy !== actor.uid)) {
+        return res.status(400).json({ error: 'فایل نتیجه متعلق به این پرونده یا حساب شما نیست.' });
+      }
+      resultFileId = stored.id;
+      resultFile.name = stored.fileName;
+      resultFile.fileType = stored.mimeType;
+      resultFile.size = (stored.byteSize / (1024 * 1024)).toFixed(1) + ' MB';
+    }
     const updateFields: any = {};
     const timestamp = new Date().toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }) + " " + new Date().toLocaleDateString("fa-IR");
 
@@ -2027,6 +2048,14 @@ app.patch("/api/v1/requests/:id/status", authenticate, async (req, res) => {
       let descStr = "";
 
       switch (status) {
+        case "pending":
+          titleStr = "در انتظار بررسی";
+          descStr = "پرونده در صف بررسی قرار گرفت.";
+          break;
+        case "under_review":
+          titleStr = "بررسی پرونده آغاز شد";
+          descStr = "اطلاعات و مدارک پرونده در حال بررسی است.";
+          break;
         case "in_progress":
           titleStr = "تغییر وضعیت به در حال انجام";
           descStr = "فرآیند پیگیری امور اداری توسط اپراتور آغاز گردید.";
@@ -2061,8 +2090,7 @@ app.patch("/api/v1/requests/:id/status", authenticate, async (req, res) => {
           const customerUsers = await db.select().from(users).where(eq(users.uid, targetReq.customerId));
           
           if (customerUsers[0]) {
-            const currentBal = customerUsers[0].walletBalance || 0;
-            await db.update(users).set({ walletBalance: currentBal + refundAmount }).where(eq(users.uid, targetReq.customerId));
+            await db.update(users).set({ walletBalance: sql`${users.walletBalance} + ${refundAmount}` }).where(eq(users.uid, targetReq.customerId));
           } else {
             // provision wallet if user not in users table
             await db.insert(users).values({
@@ -2122,8 +2150,8 @@ app.patch("/api/v1/requests/:id/status", authenticate, async (req, res) => {
 
     if (resultFile) {
       const currentDocs = updateFields.documents || (targetReq.documents as any[]);
-      const certCode = resultFile.certNumber || ("AMR-" + Math.floor(100000 + Math.random() * 900000));
-      const docType = resultFile.documentType || "گواهی و سند رسمی";
+      const certCode = resultFile.certNumber || undefined;
+      const docType = resultFile.documentType || "نتیجه نهایی خدمت";
       const finalDocItem = {
         id: "doc-res-" + Math.random().toString(36).substring(2, 7),
         name: resultFile.name || "نتیجه_نهایی_امیرانت.pdf",
@@ -2131,7 +2159,7 @@ app.patch("/api/v1/requests/:id/status", authenticate, async (req, res) => {
         fileType: resultFile.fileType || "application/pdf",
         size: resultFile.size || "1.8 MB",
         status: "approved" as const,
-        uploadedBy: operatorId || "user-op",
+        uploadedBy: actor.uid,
         isFinalResult: true,
         certNumber: certCode,
         documentType: docType,
@@ -2154,9 +2182,9 @@ app.patch("/api/v1/requests/:id/status", authenticate, async (req, res) => {
         ...currentMessages,
         {
           id: "msg-" + Math.random().toString(36).substring(2, 11),
-          senderId: operatorId || "user-op",
-          senderName: "علیرضا محسنی (کارشناس ارشد امیرانت)",
-          senderRole: "operator" as const,
+          senderId: actor.uid,
+          senderName: `${actor.firstName} ${actor.lastName}`,
+          senderRole: actor.role,
           content: messageText,
           created_at: timestamp,
         },
@@ -2190,6 +2218,7 @@ app.patch("/api/v1/requests/:id/status", authenticate, async (req, res) => {
 
     updateFields.updatedAt = timestamp;
 
+    if (resultFileId) await db.update(caseFiles).set({ requestId: id }).where(eq(caseFiles.id, resultFileId));
     await db.update(serviceRequests).set(updateFields).where(eq(serviceRequests.id, id));
     const updatedReqList = await db.select().from(serviceRequests).where(eq(serviceRequests.id, id));
     const r = updatedReqList[0];
@@ -2484,9 +2513,8 @@ app.post("/api/v1/users/:uid/wallet/topup", authenticate, async (req, res) => {
     const timestamp = new Date().toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }) + " " + new Date().toLocaleDateString("fa-IR");
 
     if (userList.length > 0) {
-      const current = userList[0].walletBalance || 0;
-      newBalance = current + numAmount;
-      await db.update(users).set({ walletBalance: newBalance }).where(eq(users.uid, uid));
+      const [credited] = await db.update(users).set({ walletBalance: sql`${users.walletBalance} + ${numAmount}` }).where(eq(users.uid, uid)).returning();
+      newBalance = credited.walletBalance;
     } else {
       await db.insert(users).values({
         uid,

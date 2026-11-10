@@ -12,7 +12,8 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "clean": "node scripts/clean.mjs",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:promotions": "tsx scripts/test-promotions.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

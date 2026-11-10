@@ -1,4 +1,14 @@
 const TOKEN_KEY = 'amirant_token';
+let referralCapture: Promise<void> | null = null;
+export function captureReferral(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  const code = new URL(window.location.href).searchParams.get('ref');
+  if (!code) return referralCapture || Promise.resolve();
+  if (!referralCapture) referralCapture = fetch('/api/v1/referrals/capture', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }),
+  }).then(response => { if (!response.ok) referralCapture = null; }).catch(() => { referralCapture = null; });
+  return referralCapture;
+}
 
 export function getToken(): string | null {
   try {
@@ -27,6 +37,7 @@ export interface ApiFetchOptions extends RequestInit {
 // fetch wrapper that attaches the Bearer session token.
 // On 401 the session is cleared so the UI can fall back to the logged-out state.
 export async function apiFetch(input: string, options: ApiFetchOptions = {}): Promise<Response> {
+  await captureReferral();
   const { auth = true, headers, ...rest } = options;
 
   const finalHeaders: Record<string, string> = {

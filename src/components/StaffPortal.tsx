@@ -15,6 +15,9 @@ interface StaffPortalProps {
   services: Service[];
   requests: ServiceRequest[];
   categories: string[];
+  requestsLoading: boolean;
+  requestsError: string | null;
+  onRefreshRequests: () => Promise<void>;
   onLoginSuccess: (user: User) => void;
   onLogout: () => void;
   onOpenSite: () => void;
@@ -42,6 +45,9 @@ export default function StaffPortal({
   services,
   requests,
   categories,
+  requestsLoading,
+  requestsError,
+  onRefreshRequests,
   onLoginSuccess,
   onLogout,
   onOpenSite,
@@ -171,6 +177,12 @@ export default function StaffPortal({
                 services={services}
                 requests={requests}
                 categories={categories}
+                currentUser={currentUser}
+                requestsLoading={requestsLoading}
+                requestsError={requestsError}
+                onRefreshRequests={onRefreshRequests}
+                onUpdateStatus={onUpdateStatus}
+                onSendMessage={onSendMessage}
                 onAddService={onAddService}
                 onEditService={onEditService}
                 onDeleteService={onDeleteService}

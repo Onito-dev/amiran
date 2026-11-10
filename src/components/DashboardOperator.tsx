@@ -1,6 +1,8 @@
+import { getRequestStatusLabel } from '../utils/requestStatus';
 import React, { useState, useEffect, useMemo } from 'react';
 import { ServiceRequest, Service, Message, UploadedFile, User } from '../types.js';
 import ChatBox from './ChatBox.js';
+import FileUploader from './FileUploader';
 import { 
   Eye, ArrowRight, ClipboardList, CheckCircle2, ShieldAlert, FolderOpen, 
   Send, Upload, FileText, Check, X, CheckSquare, MessageSquare, Search, 
@@ -16,7 +18,7 @@ interface DashboardOperatorProps {
   onUpdateStatus: (
     requestId: string,
     payload: { 
-      status?: string; 
+      status: string;
       operatorId?: string;
       messageText?: string; 
       documentApprovals?: Record<string, { status: 'approved' | 'rejected'; feedback?: string }>; 
@@ -52,8 +54,8 @@ const FINAL_DOC_TYPES = [
 export default function DashboardOperator({ requests, services, currentUser, onUpdateStatus, onSendMessage }: DashboardOperatorProps) {
   const [selectedReq, setSelectedReq] = useState<ServiceRequest | null>(null);
   const [activeMainTab, setActiveMainTab] = useState<'cases' | 'reviews'>('cases');
-  const [activeStatusTab, setActiveStatusTab] = useState<'all' | 'pending' | 'processing' | 'completed'>('pending');
-  const [viewScope, setViewScope] = useState<'assigned' | 'my_orders' | 'all'>('assigned');
+  const [activeStatusTab, setActiveStatusTab] = useState<'all' | 'pending' | 'processing' | 'completed'>('all');
+  const [viewScope, setViewScope] = useState<'assigned' | 'unassigned' | 'my_orders' | 'all'>('assigned');
   
   // Search and Filter State
   const [searchTerm, setSearchTerm] = useState('');
@@ -61,14 +63,27 @@ export default function DashboardOperator({ requests, services, currentUser, onU
 
   // Status changes options
   const [nextStatus, setNextStatus] = useState('');
+  const [statusError, setStatusError] = useState(false);
   const [operatorMsg, setOperatorMsg] = useState('');
   const [feedbackList, setFeedbackList] = useState<Record<string, { status: 'approved' | 'rejected'; feedback?: string }>>({});
   
   // File results attachment & Final Document Generation
-  const [resultFileName, setResultFileName] = useState('');
+  const [resultFile, setResultFile] = useState<{ name: string; url: string; fileType: string; size: string } | null>(null);
+  const [uploadingResult, setUploadingResult] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [resultCertNumber, setResultCertNumber] = useState('');
   const [resultDocType, setResultDocType] = useState(FINAL_DOC_TYPES[0]);
   const [isApplying, setIsApplying] = useState(false);
+
+  useEffect(() => {
+    setResultFile(null);
+    setNextStatus('');
+    setStatusError(false);
+    setOperatorMsg('');
+    setResultCertNumber('');
+    setFeedbackList({});
+    setActionError(null);
+  }, [selectedReq?.id]);
 
   // Sync selectedReq when requests list is updated (e.g. chat message sent or received)
   useEffect(() => {
@@ -103,8 +118,10 @@ export default function DashboardOperator({ requests, services, currentUser, onU
         const isMyOrder = r.customerId === currentUser.id || r.customerPhone === currentUser.phoneNumber;
         if (!isMyOrder) return false;
       } else if (viewScope === 'assigned') {
-        const isAssignedToMe = r.operatorId === currentUser.id || (!r.operatorId && ['pending', 'under_review'].includes(r.status));
+        const isAssignedToMe = r.operatorId === currentUser.id;
         if (!isAssignedToMe) return false;
+      } else if (viewScope === 'unassigned') {
+        if (r.operatorId || !['pending', 'under_review', 'waiting_for_documents', 'in_progress'].includes(r.status)) return false;
       }
 
       // Status Tab Filter
@@ -150,51 +167,57 @@ export default function DashboardOperator({ requests, services, currentUser, onU
   };
 
   const handleApplyChanges = async () => {
-    if (!selectedReq) return;
+    if (!selectedReq || isApplying || uploadingResult) return;
+    if (!nextStatus) {
+      setStatusError(true);
+      document.getElementById('operator-request-status')?.focus();
+      return;
+    }
     setIsApplying(true);
     
-    let resultPayload: any = {};
-    if (nextStatus) resultPayload.status = nextStatus;
+    const resultPayload: Parameters<DashboardOperatorProps['onUpdateStatus']>[1] = { status: nextStatus };
     if (operatorMsg) resultPayload.messageText = operatorMsg;
     if (Object.keys(feedbackList).length > 0) resultPayload.documentApprovals = feedbackList;
     
-    // Always assign to current operator if not already assigned
-    resultPayload.operatorId = currentUser.id;
+    // Responsibility is accepted explicitly using the ownership action.
 
-    if (resultFileName || nextStatus === 'completed') {
-      const generatedCert = resultCertNumber || `AMR-${Math.floor(100000 + Math.random() * 900000)}`;
+    if (resultFile) {
       resultPayload.resultFile = {
-        name: resultFileName || `سند_نهایی_${selectedReq.trackingCode}.pdf`,
-        url: `/uploads/${resultFileName || 'final_document_sample.pdf'}`,
-        fileType: "application/pdf",
-        size: "1.8 MB",
-        certNumber: generatedCert,
+        ...resultFile,
+        ...(resultCertNumber ? { certNumber: resultCertNumber } : {}),
         documentType: resultDocType
       };
     }
-
+    setActionError(null);
     try {
       await onUpdateStatus(selectedReq.id, resultPayload);
       
       // Reset local fields
       setNextStatus('');
       setOperatorMsg('');
-      setResultFileName('');
+      setResultFile(null);
       setResultCertNumber('');
       setFeedbackList({});
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'ثبت تغییرات انجام نشد.');
     } finally {
       setIsApplying(false);
     }
   };
 
   // Quick Take Ownership
-  const handleAssignToMe = () => {
-    if (!selectedReq) return;
-    onUpdateStatus(selectedReq.id, {
+  const handleAssignToMe = async () => {
+    if (!selectedReq || isApplying || selectedReq.operatorId || ['completed', 'rejected', 'cancelled'].includes(selectedReq.status)) return;
+    setIsApplying(true);
+    setActionError(null);
+    try { await onUpdateStatus(selectedReq.id, {
       operatorId: currentUser.id,
       status: 'in_progress',
       messageText: `پرونده توسط کارشناس ${currentUser.firstName} ${currentUser.lastName} در دست اقدام و پیگیری تخصصی قرار گرفت.`
     });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'پذیرش پرونده انجام نشد.');
+    } finally { setIsApplying(false); }
   };
 
   return (
@@ -262,7 +285,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
           }`}
         >
           <FolderOpen className="w-4 h-4" />
-          <span>کارتابل پرونده‌های ارجاعی</span>
+          <span>رسیدگی به درخواست‌ها</span>
           <span className="bg-purple-100 text-purple-900 text-xs px-2 py-0.5 rounded-full font-mono font-bold">
             {formatNumber(filteredRequests.length)}
           </span>
@@ -289,7 +312,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
       {/* DETAIL VIEW FOR A SELECTED CASE */}
       {selectedReq ? (
         <div className="space-y-6">
-          <div className="flex justify-between items-center bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="flex flex-wrap justify-between items-center gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
             <button
               onClick={() => setSelectedReq(null)}
               className="inline-flex items-center gap-2 text-xs text-slate-600 hover:text-[#9c27b0] font-bold transition-colors cursor-pointer"
@@ -298,19 +321,25 @@ export default function DashboardOperator({ requests, services, currentUser, onU
               <span>بازگشت به فهرست پرونده‌ها</span>
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3">
               <span className="text-xs text-slate-400 font-mono">کد رهگیری: {selectedReq.trackingCode}</span>
-              {!selectedReq.operatorId && (
+              {!selectedReq.operatorId && !['completed', 'rejected', 'cancelled'].includes(selectedReq.status) && (
                 <button
                   type="button"
                   onClick={handleAssignToMe}
-                  className="px-3 py-1.5 bg-purple-100 hover:bg-[#9c27b0] hover:text-white text-[#9c27b0] rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer"
+                  disabled={isApplying}
+                  className="min-h-11 px-3 py-2 bg-purple-100 hover:bg-[#9c27b0] hover:text-white text-[#9c27b0] rounded-xl text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-purple-700"
                 >
                   <UserCheck className="w-3.5 h-3.5" />
-                  <span>پذیرش و ارجاع پرونده به من</span>
+                  <span>{isApplying ? 'در حال ثبت…' : 'قبول مسئولیت و شروع رسیدگی'}</span>
                 </button>
               )}
             </div>
+          </div>
+
+          <div className="rounded-2xl border border-purple-200 bg-purple-50 p-4 text-sm text-purple-950 leading-7">
+            <p className="font-bold">مسئول رسیدگی: {selectedReq.operatorId === currentUser.id ? 'شما' : selectedReq.operatorId ? 'کارشناس دیگر' : 'هنوز مشخص نشده'}</p>
+            {!selectedReq.operatorId && !['completed', 'rejected', 'cancelled'].includes(selectedReq.status) && <p>با «قبول مسئولیت و شروع رسیدگی»، این پرونده به شما سپرده می‌شود و وضعیت آن به «در حال انجام» تغییر می‌کند. باز کردن پرونده به‌تنهایی مسئولیت آن را تغییر نمی‌دهد.</p>}
           </div>
 
           {/* Customer Rating Box if reviewed */}
@@ -364,7 +393,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                     {selectedReq.status === 'under_review' ? 'در انتظار بررسی مدارک' :
                      selectedReq.status === 'waiting_for_documents' ? 'نیازمند اصلاح مدرک' :
                      selectedReq.status === 'in_progress' ? 'در حال انجام اداری' :
-                     selectedReq.status === 'completed' ? 'تکمیل و صادر شده' : selectedReq.status}
+                     selectedReq.status === 'completed' ? 'تکمیل و صادر شده' : getRequestStatusLabel(selectedReq.status)}
                   </span>
                 </div>
                 
@@ -405,7 +434,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                   </div>
 
                   <div className="flex justify-between items-center pt-3 border-t border-white/20 text-xs">
-                    <span className="font-mono text-emerald-100">فایل: {selectedReq.finalDocument.name} ({selectedReq.finalDocument.size})</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere] font-mono text-emerald-100">فایل: <bdi>{selectedReq.finalDocument.name}</bdi> ({selectedReq.finalDocument.size})</span>
                     <a
                       href="#"
                       onClick={(e) => { e.preventDefault(); alert("دانلود نسخه دیجیتال سند نهایی با مهر امنیتی شبیه‌سازی شد."); }}
@@ -450,13 +479,13 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                     const currentStatus = feedbackList[doc.id]?.status || doc.status;
                     return (
                       <div key={doc.id} className="p-4 bg-slate-50/70 border border-slate-200 rounded-2xl space-y-3">
-                        <div className="flex justify-between items-center text-xs">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-lg bg-purple-50 text-[#9c27b0] flex items-center justify-center border border-purple-100">
+                        <div className="min-w-0 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 text-xs">
+                          <div className="min-w-0 flex-1 flex items-center gap-2.5">
+                            <div className="shrink-0 w-8 h-8 rounded-lg bg-purple-50 text-[#9c27b0] flex items-center justify-center border border-purple-100">
                               <FileText className="w-4 h-4" />
                             </div>
-                            <div>
-                              <span className="font-bold text-slate-800 block">{doc.name}</span>
+                            <div className="min-w-0 flex-1">
+                              <span className="font-bold text-slate-800 block truncate" dir="auto" title={doc.name}>{doc.name}</span>
                               <span className="text-[10px] text-slate-400 font-mono">حجم: {doc.size}</span>
                             </div>
                           </div>
@@ -549,18 +578,29 @@ export default function DashboardOperator({ requests, services, currentUser, onU
 
                 {/* Status Selector */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-700">تغییر وضعیت پرونده:</label>
+                  <label htmlFor="operator-request-status" className="text-xs font-bold text-slate-700">وضعیت پرونده (الزامی):</label>
                   <select
+                    id="operator-request-status"
+                    required
+                    aria-invalid={statusError}
+                    aria-describedby="operator-request-status-help"
                     value={nextStatus}
-                    onChange={(e) => setNextStatus(e.target.value)}
+                    onChange={(e) => {
+                      setNextStatus(e.target.value);
+                      setStatusError(!e.target.value);
+                    }}
+                    onBlur={() => setStatusError(!nextStatus)}
                     className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] outline-none p-3 rounded-2xl text-xs font-bold text-slate-800"
                   >
-                    <option value="">-- حفظ وضعیت فعلی --</option>
+                    <option value="" disabled>-- وضعیت پرونده را انتخاب کنید --</option>
                     <option value="in_progress">در حال انجام (In Progress)</option>
                     <option value="waiting_for_documents">نیاز به اصلاح یا کسری مدرک (Waiting for Documents)</option>
                     <option value="completed">تکمیل پرونده و صدور سند نهایی (Completed)</option>
                     <option value="rejected">رد کل درخواست (Rejected)</option>
                   </select>
+                  <p id="operator-request-status-help" role={statusError ? 'alert' : undefined} className={`text-xs ${statusError ? 'text-rose-700' : 'text-slate-500'}`}>
+                    برای ثبت اقدامات، انتخاب وضعیت پرونده الزامی است.
+                  </p>
                 </div>
 
                 {/* Issuance of Final Document Form */}
@@ -584,16 +624,9 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                       </select>
                     </div>
 
-                    <div className="space-y-1">
-                      <label className="text-[11px] text-slate-600 font-bold">نام فایل خروجی برای متقاضی:</label>
-                      <input
-                        type="text"
-                        placeholder="مثال: گواهی_رسمی_ثبتی.pdf"
-                        value={resultFileName}
-                        onChange={(e) => setResultFileName(e.target.value)}
-                        className="w-full bg-white border border-purple-200 outline-none px-3 py-2 rounded-xl text-xs font-bold"
-                      />
-                    </div>
+                    <FileUploader key={selectedReq.id} label="بارگذاری سند نهایی" requiredDocName="نتیجه نهایی"
+                      onFileUploaded={setResultFile} onUploadStart={() => setUploadingResult(true)}
+                      onUploadEnd={() => setUploadingResult(false)} />
 
                     <div className="space-y-1">
                       <label className="text-[11px] text-slate-600 font-bold">شماره ثبت / بارکد استعلام دولتی:</label>
@@ -620,10 +653,11 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                   />
                 </div>
 
+                {actionError && <p role="alert" className="text-sm text-rose-700">{actionError}</p>}
                 {/* Submit button */}
                 <button
                   type="button"
-                  disabled={isApplying}
+                  disabled={isApplying || uploadingResult}
                   onClick={handleApplyChanges}
                   className="w-full bg-[#9c27b0] hover:bg-purple-800 text-white font-black py-3.5 rounded-2xl shadow-md shadow-purple-900/15 text-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
@@ -758,34 +792,40 @@ export default function DashboardOperator({ requests, services, currentUser, onU
               </div>
 
               {/* Scope Switcher */}
-              <div className="flex bg-purple-50/80 p-1 rounded-2xl text-xs font-black border border-purple-100 w-full md:w-auto justify-center">
+              <div className="flex flex-wrap gap-2 bg-purple-50/80 p-1 rounded-2xl text-sm font-bold border border-purple-100 w-full justify-start" role="group" aria-label="مسئول رسیدگی">
                 <button
-                  onClick={() => setViewScope('assigned')}
-                  className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+                  onClick={() => { setViewScope('assigned'); setActiveStatusTab('all'); }}
+                  aria-pressed={viewScope === 'assigned'}
+                  className={`min-h-11 px-3 py-2 rounded-xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-purple-700 ${
                     viewScope === 'assigned' ? 'bg-[#9c27b0] text-white shadow-xs' : 'text-purple-900 hover:bg-purple-100'
                   }`}
                 >
-                  ارجاع شده به من
+                  مسئولیت من
                 </button>
+                <button onClick={() => { setViewScope('unassigned'); setActiveStatusTab('all'); }} aria-pressed={viewScope === 'unassigned'} className={`min-h-11 px-3 py-2 rounded-xl focus-visible:outline-2 focus-visible:outline-purple-700 ${viewScope === 'unassigned' ? 'bg-[#9c27b0] text-white' : 'text-purple-900 hover:bg-purple-100'}`}>در انتظار مسئول</button>
                 <button
-                  onClick={() => setViewScope('all')}
-                  className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+                  onClick={() => { setViewScope('all'); setActiveStatusTab('all'); }}
+                  aria-pressed={viewScope === 'all'}
+                  className={`min-h-11 px-3 py-2 rounded-xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-purple-700 ${
                     viewScope === 'all' ? 'bg-[#9c27b0] text-white shadow-xs' : 'text-purple-900 hover:bg-purple-100'
                   }`}
                 >
                   تمام پرونده‌ها
                 </button>
                 <button
-                  onClick={() => setViewScope('my_orders')}
-                  className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+                  onClick={() => { setViewScope('my_orders'); setActiveStatusTab('all'); }}
+                  aria-pressed={viewScope === 'my_orders'}
+                  className={`min-h-11 px-3 py-2 rounded-xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-purple-700 ${
                     viewScope === 'my_orders' ? 'bg-[#9c27b0] text-white shadow-xs' : 'text-purple-900 hover:bg-purple-100'
                   }`}
                 >
-                  سفارش‌های خودم
+                  درخواست‌های شخصی من
                 </button>
               </div>
 
             </div>
+
+            <p className="text-sm text-slate-600 leading-7">{viewScope === 'assigned' ? 'فقط پرونده‌هایی که مسئول رسیدگی آن‌ها شما هستید.' : viewScope === 'unassigned' ? 'پرونده‌های باز که هنوز مسئول ندارند؛ برای شروع، پرونده را باز کنید و مسئولیت آن را بپذیرید.' : viewScope === 'my_orders' ? 'درخواست‌هایی که خودتان به‌عنوان متقاضی ثبت کرده‌اید.' : 'همه پرونده‌های قابل مشاهده، با هر مسئول و وضعیت.'}</p>
 
             {/* Status Pills */}
             <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
@@ -798,7 +838,8 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                 <button
                   key={tab.id}
                   onClick={() => setActiveStatusTab(tab.id as any)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                  aria-pressed={activeStatusTab === tab.id}
+                  className={`min-h-11 px-3.5 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-purple-700 ${
                     activeStatusTab === tab.id
                       ? 'bg-slate-900 text-white shadow-xs'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -818,6 +859,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
               </div>
               <h3 className="text-sm font-black text-slate-800">پرونده‌ای با این مشخصات یافت نشد</h3>
               <p className="text-xs text-slate-400">عبارت جستجو یا فیلترهای بالا را تغییر دهید.</p>
+              <button type="button" onClick={() => { setViewScope('unassigned'); setActiveStatusTab('all'); setSearchTerm(''); setSelectedServiceId('all'); }} className="min-h-11 rounded-xl border border-purple-300 px-4 py-2 text-sm font-bold text-purple-800 focus-visible:outline-2 focus-visible:outline-purple-700">نمایش پرونده‌های در انتظار مسئول</button>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -833,11 +875,12 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                         {req.status === 'under_review' ? 'بررسی مدارک' :
                          req.status === 'waiting_for_documents' ? 'نقص مدرک' :
                          req.status === 'in_progress' ? 'در حال اقدام' :
-                         req.status === 'completed' ? 'تکمیل شده' : req.status}
+                         req.status === 'completed' ? 'تکمیل شده' : getRequestStatusLabel(req.status)}
                       </span>
                     </div>
 
                     <div className="text-xs text-slate-500 bg-slate-50 p-3 rounded-2xl border border-slate-100 space-y-1 font-semibold">
+                      <p className="text-sm text-slate-700">مسئول رسیدگی: {req.operatorId === currentUser.id ? 'شما' : req.operatorId ? 'کارشناس دیگر' : 'هنوز مشخص نشده'}</p>
                       <div className="flex justify-between">
                         <span>متقاضی:</span>
                         <strong className="text-slate-800">{req.customerName}</strong>
@@ -869,7 +912,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                       className="px-4 py-2 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl font-black transition-all flex items-center gap-1.5 shadow-md shadow-purple-900/10 cursor-pointer"
                     >
                       <Eye className="w-4 h-4" />
-                      <span>بررسی و کارشناسی</span>
+                       <span>مشاهده پرونده</span>
                     </button>
                     
                     <span className="text-[10px] text-slate-400 font-mono font-bold">ثبت: {req.created_at}</span>

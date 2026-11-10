@@ -1,7 +1,10 @@
+import { getRequestStatusLabel } from '../utils/requestStatus';
 import React, { useState, useEffect } from 'react';
 import { ServiceRequest, Service, Message, UploadedFile, User } from '../types.js';
 import { apiFetch } from '../utils/api.js';
 import ChatBox from './ChatBox.js';
+import RequestDocuments from './RequestDocuments';
+import ReferralCard from './ReferralCard';
 import PaymentGateway, { PaymentGatewayReceipt } from './PaymentGateway.js';
 import { 
   Clock, Eye, MessageSquare, CheckCircle2, FileText, AlertTriangle, ArrowRight, 
@@ -51,7 +54,8 @@ export default function DashboardUser({
   const [payingRequestZarinpal, setPayingRequestZarinpal] = useState<ServiceRequest | null>(null);
 
   // Document Vault State
-  const [vaultFiles, setVaultFiles] = useState<Array<{ id: string, name: string, size: string, uploadedAt: string, status: string, serviceTitle: string }>>([]);
+  const [vaultFiles, setVaultFiles] = useState<Array<{ id: string, name: string, url: string, requestId: string, size: string, uploadedAt: string, status: string, serviceTitle: string }>>([]);
+  const [vaultFeedback, setVaultFeedback] = useState('');
 
   // Profile editable details — a newly registered account has NO identity data
   // pre-filled. The panel stays empty until the user fills it from this tab.
@@ -74,6 +78,7 @@ export default function DashboardUser({
   const identityProgress = isIdentityComplete ? 100 : 67;
   const [isProfileSaved, setIsProfileSaved] = useState(false);
   const [isProfileSaving, setIsProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState('');
 
   // Rating and Review State
   const [ratingStars, setRatingStars] = useState<number>(5);
@@ -201,6 +206,8 @@ export default function DashboardUser({
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsProfileSaving(true);
+    setIsProfileSaved(false);
+    setProfileError('');
     try {
       const res = await apiFetch(`/api/v1/users/${currentUser.id}`, {
         method: 'PATCH',
@@ -229,10 +236,10 @@ export default function DashboardUser({
         }
         setTimeout(() => setIsProfileSaved(false), 3500);
       } else {
-        alert(data.error || "خطا در ذخیره مشخصات");
+        setProfileError(data.error || "خطا در ذخیره مشخصات");
       }
     } catch (err) {
-      alert("خطا در برقراری ارتباط با سرور");
+      setProfileError("خطا در برقراری ارتباط با سرور؛ دوباره تلاش کنید.");
     } finally {
       setIsProfileSaving(false);
     }
@@ -249,20 +256,9 @@ export default function DashboardUser({
         setSelectedReq(updated);
       }
     }
-  }, [requests]);
+  }, [requests, selectedReq?.id]);
 
-  // Periodic polling when viewing active request (throttled to 20s to be
-  // serverless-friendly; pauses while the tab is hidden)
-  useEffect(() => {
-    if (!selectedReq) return;
-    const tick = () => {
-      if (document.visibilityState === 'visible') {
-        onRefreshRequests();
-      }
-    };
-    const timer = setInterval(tick, 20000);
-    return () => clearInterval(timer);
-  }, [selectedReq]);
+  // App owns polling for the dashboard so receiving messages never resets its timer.
 
   // Auto-generate Vault Files on load from user requests
   useEffect(() => {
@@ -273,6 +269,8 @@ export default function DashboardUser({
         list.push({
           id: doc.id,
           name: doc.name,
+          url: doc.url,
+          requestId: req.id,
           size: doc.size,
           uploadedAt: req.created_at,
           status: doc.status,
@@ -306,7 +304,7 @@ export default function DashboardUser({
       case 'cancelled':
         return <span className="status-pill status-waiting text-xs">لغو شده (مبلغ عودت داده شد)</span>;
       default:
-        return <span className="status-pill status-waiting text-xs">{status}</span>;
+        return <span className="status-pill status-waiting text-xs">{getRequestStatusLabel(status)}</span>;
     }
   };
 
@@ -345,19 +343,17 @@ export default function DashboardUser({
     setActiveZarinpalTopup({ amount: amountToAdd });
   };
 
-  // Vault upload simulator
-  const handleVaultUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      const file = e.target.files[0];
-      const newFile = {
-        id: 'val-' + Date.now(),
-        name: file.name,
-        size: (file.size / (1024 * 1024)).toFixed(1) + ' MB',
-        uploadedAt: 'امروز',
-        status: 'approved',
-        serviceTitle: 'بایگانی من'
-      };
-      setVaultFiles(prev => [newFile, ...prev]);
+  const handleVaultDownload = async (file: typeof vaultFiles[number]) => {
+    setVaultFeedback('');
+    try {
+      const response = await apiFetch(file.url);
+      if (!response.ok) throw new Error('دریافت فایل انجام نشد. دوباره تلاش کنید.');
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url; link.download = file.name; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setVaultFeedback('دریافت فایل انجام نشد. دوباره تلاش کنید.');
     }
   };
 
@@ -525,13 +521,14 @@ export default function DashboardUser({
                   {/* Documents with feedback */}
                   <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
                     <h3 className="text-sm font-black text-slate-900">وضعیت و اصالت مدارک بارگذاری شده</h3>
+                    {selectedReq.documents.length === 0 && <p className="text-sm text-slate-600">هنوز مدرکی برای این پرونده ثبت نشده است.</p>}
                     <div className="space-y-3">
                       {selectedReq.documents.map((doc) => (
-                        <div key={doc.id} className="flex justify-between items-center p-4 bg-slate-50/70 border border-slate-200/80 rounded-2xl text-xs sm:text-sm">
-                          <div className="flex items-center gap-3">
+                        <div key={doc.id} className="min-w-0 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 p-4 bg-slate-50/70 border border-slate-200/80 rounded-2xl text-xs sm:text-sm">
+                          <div className="min-w-0 flex-1 flex items-center gap-3">
                             <FileText className="w-5 h-5 text-slate-400 shrink-0" />
-                            <div>
-                              <p className="font-black text-slate-900 max-w-[220px] truncate" dir="ltr">{doc.name}</p>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-black text-slate-900 truncate" dir="auto" title={doc.name}>{doc.name}</p>
                               <p className="text-xs text-slate-500 font-mono mt-0.5">{doc.size}</p>
                             </div>
                           </div>
@@ -551,6 +548,13 @@ export default function DashboardUser({
                         </div>
                       ))}
                     </div>
+                  </div>
+
+                  <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200/80 shadow-xs">
+                    <RequestDocuments key={selectedReq.id} request={selectedReq} onSaved={updates => {
+                      setSelectedReq(current => current?.id === selectedReq.id ? { ...current, ...updates } : current);
+                      onRefreshRequests();
+                    }} />
                   </div>
 
                   {/* Timeline */}
@@ -1157,7 +1161,7 @@ export default function DashboardUser({
                   <div className="space-y-6">
                     {/* Cancellation Success Feedback */}
                     {cancelFeedback && (
-                      <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-2 animate-fade-in">
+                      <div role="status" className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-2 animate-fade-in">
                         <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
                         <span>{cancelFeedback}</span>
                       </div>
@@ -1336,6 +1340,7 @@ export default function DashboardUser({
               {/* TAB 3: DEDICATED WALLET TAB */}
               {activeMenu === 'wallet' && (
                 <div className="space-y-8 animate-fade-in">
+                  <ReferralCard />
                   
                   {/* Top Notification if recharged */}
                   {topupSuccessMessage && (
@@ -1526,19 +1531,14 @@ export default function DashboardUser({
                       <p className="text-xs sm:text-sm text-slate-500 mt-0.5">مدارک هویتی و ثبتی که برای بررسی ارسال کرده‌اید یا اسناد نهایی صادر شده.</p>
                     </div>
 
-                    {/* Upload File trigger */}
-                    <label className="px-4 py-2.5 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer flex items-center gap-2 shadow-md shadow-purple-900/15">
+                    <button type="button" onClick={() => { setActiveMenu('cases'); setSelectedReq(null); }} className="min-h-11 px-4 py-2.5 bg-[#9c27b0] hover:bg-purple-800 text-white rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer flex items-center gap-2 shadow-md shadow-purple-900/15">
                       <Plus className="w-4 h-4" />
-                      <span>بارگذاری سند جدید</span>
-                      <input
-                        type="file"
-                        onChange={handleVaultUpload}
-                        className="hidden"
-                        accept=".pdf,.jpg,.jpeg,.png"
-                      />
-                    </label>
+                      <span>بارگذاری یا اصلاح مدارک پرونده</span>
+                    </button>
                   </div>
 
+                  <p className="text-sm text-slate-600">برای بارگذاری یا اصلاح اسناد، پرونده مربوط را از کارتابل انتخاب کنید. گزینه اصلاح هر سند نیز در جدول زیر در دسترس است.</p>
+                  {vaultFeedback && <p role="alert" className="text-sm text-rose-700">{vaultFeedback}</p>}
                   {/* Documents table */}
                   <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
                     <div className="overflow-x-auto">
@@ -1557,7 +1557,7 @@ export default function DashboardUser({
                           {vaultFiles.length === 0 && (
                             <tr>
                               <td colSpan={6} className="p-10 text-center text-xs sm:text-sm text-slate-500 font-semibold leading-relaxed">
-                                هنوز سندی در بایگانی شما ثبت نشده است. با گزینه «بارگذاری سند جدید» یا پس از ارسال مدارک در پرونده‌ها، فایل‌های شما اینجا نمایش داده می‌شود.
+                                هنوز سندی در بایگانی شما ثبت نشده است. پس از ارسال مدارک در پرونده‌ها، فایل‌های شما اینجا نمایش داده می‌شود.
                               </td>
                             </tr>
                           )}
@@ -1573,18 +1573,21 @@ export default function DashboardUser({
                               <td className="p-4">
                                 {f.status === 'approved' ? (
                                   <span className="text-xs font-black bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-md border border-emerald-200">تایید شده</span>
+                                ) : f.status === 'rejected' ? (
+                                  <span className="text-xs font-black text-rose-700">نیاز به اصلاح</span>
                                 ) : (
                                   <span className="text-xs font-black bg-amber-50 text-amber-700 px-2.5 py-1 rounded-md border border-amber-200">در حال ارزیابی</span>
                                 )}
                               </td>
                               <td className="p-4">
                                 <button
-                                  onClick={() => alert("دانلود فایل با موفقیت شبیه‌سازی شد")}
+                                  onClick={() => handleVaultDownload(f)}
                                   className="text-[#9c27b0] hover:text-purple-800 hover:underline flex items-center gap-1 cursor-pointer font-black text-xs sm:text-sm"
                                 >
                                   <Download className="w-4 h-4" />
                                   <span>دانلود</span>
                                 </button>
+                                <button type="button" onClick={() => { setActiveMenu('cases'); setSelectedReq(userRequests.find(req => req.id === f.requestId) || null); }} className="min-h-11 text-purple-800 font-bold text-xs">مشاهده پرونده و اصلاح سند</button>
                               </td>
                             </tr>
                           ))}
@@ -1600,10 +1603,11 @@ export default function DashboardUser({
                 <div className="space-y-6">
                   <div>
                     <h2 className="text-lg font-black text-slate-900">مشخصات کاربری و نشانی محل سکونت</h2>
-                    <p className="text-xs sm:text-sm text-slate-500 mt-0.5">این اطلاعات هویتی جهت راستی‌آزمایی مدارک و ارسال اسناد فیزیکی استفاده می‌گردد.</p>
+                    <p className="text-xs sm:text-sm text-slate-500 mt-0.5">اطلاعات شخصی خود را ویرایش و ذخیره کنید تا هنگام ثبت خدمت خودکار وارد شوند. در فرم هر درخواست می‌توانید اطلاعات دیگری استفاده کنید.</p>
                   </div>
 
                   <form onSubmit={handleProfileSubmit} className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs space-y-6">
+                    {profileError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{profileError}</p>}
                     {isProfileSaved && (
                       <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-2 animate-fade-in">
                         <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
@@ -1620,9 +1624,13 @@ export default function DashboardUser({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                       <div className="space-y-2 text-right">
-                        <label className="text-xs font-black text-slate-700">نام کوچک (مطابق شناسنامه):</label>
+                        <label htmlFor="profile-firstName" className="text-xs font-black text-slate-700">نام کوچک (مطابق شناسنامه):</label>
                         <input
                           type="text"
+                          id="profile-firstName"
+                          name="firstName"
+                          autoComplete="given-name"
+                          required
                           value={profileData.firstName}
                           onChange={(e) => setProfileData(prev => ({ ...prev, firstName: e.target.value }))}
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900"
@@ -1630,9 +1638,13 @@ export default function DashboardUser({
                       </div>
 
                       <div className="space-y-2 text-right">
-                        <label className="text-xs font-black text-slate-700">نام خانوادگی (مطابق شناسنامه):</label>
+                        <label htmlFor="profile-lastName" className="text-xs font-black text-slate-700">نام خانوادگی (مطابق شناسنامه):</label>
                         <input
                           type="text"
+                          id="profile-lastName"
+                          name="lastName"
+                          autoComplete="family-name"
+                          required
                           value={profileData.lastName}
                           onChange={(e) => setProfileData(prev => ({ ...prev, lastName: e.target.value }))}
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900"
@@ -1640,9 +1652,14 @@ export default function DashboardUser({
                       </div>
 
                       <div className="space-y-2 text-right">
-                        <label className="text-xs font-black text-slate-700">شماره ملی ده رقمی:</label>
+                        <label htmlFor="profile-nationalId" className="text-xs font-black text-slate-700">شماره ملی ده رقمی:</label>
                         <input
                           type="text"
+                          id="profile-nationalId"
+                          name="nationalId"
+                          inputMode="numeric"
+                          pattern="[0-9۰-۹٠-٩]{10}"
+                          maxLength={10}
                           value={profileData.nationalId}
                           onChange={(e) => setProfileData(prev => ({ ...prev, nationalId: e.target.value }))}
                           placeholder="کد ملی ۱۰ رقمی خود را وارد کنید"
@@ -1652,9 +1669,12 @@ export default function DashboardUser({
                       </div>
 
                       <div className="space-y-2 text-right">
-                        <label className="text-xs font-black text-slate-700">تلفن همراه حساب کاربری:</label>
+                        <label htmlFor="profile-mobile" className="text-xs font-black text-slate-700">تلفن همراه حساب کاربری:</label>
                         <input
                           type="text"
+                          id="profile-mobile"
+                          name="mobile"
+                          autoComplete="tel"
                           value={profileData.mobile}
                           onChange={(e) => setProfileData(prev => ({ ...prev, mobile: e.target.value }))}
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 font-mono text-left"
@@ -1663,9 +1683,15 @@ export default function DashboardUser({
                       </div>
 
                       <div className="space-y-2 text-right sm:col-span-2">
-                        <label className="text-xs font-black text-slate-700">کد پستی ده رقمی محل سکونت:</label>
+                        <label htmlFor="profile-postalCode" className="text-xs font-black text-slate-700">کد پستی ده رقمی محل سکونت:</label>
                         <input
                           type="text"
+                          id="profile-postalCode"
+                          name="postalCode"
+                          autoComplete="postal-code"
+                          inputMode="numeric"
+                          pattern="[0-9۰-۹٠-٩]{10}"
+                          maxLength={10}
                           value={profileData.postalCode}
                           onChange={(e) => setProfileData(prev => ({ ...prev, postalCode: e.target.value }))}
                           placeholder="کد پستی ۱۰ رقمی محل سکونت"
@@ -1674,9 +1700,12 @@ export default function DashboardUser({
                       </div>
 
                       <div className="space-y-2 text-right sm:col-span-2">
-                        <label className="text-xs font-black text-slate-700">نشانی دقیق پستی محل دریافت مدارک:</label>
+                        <label htmlFor="profile-address" className="text-xs font-black text-slate-700">نشانی دقیق پستی محل دریافت مدارک:</label>
                         <textarea
                           rows={3}
+                          id="profile-address"
+                          name="address"
+                          autoComplete="street-address"
                           value={profileData.address}
                           onChange={(e) => setProfileData(prev => ({ ...prev, address: e.target.value }))}
                           placeholder="نشانی کامل محل سکونت (شهر، خیابان، پلاک و واحد)"
@@ -1781,10 +1810,9 @@ export default function DashboardUser({
               onSuccess={(receipt?: PaymentGatewayReceipt) => {
                 const added = activeZarinpalTopup.amount;
                 setActiveZarinpalTopup(null);
-                const updatedBalance = walletBalance + added;
-                setWalletBalance(updatedBalance);
-                if (onUserUpdate) {
-                  onUserUpdate({ ...currentUser, walletBalance: updatedBalance });
+                if (receipt?.walletBalance !== undefined) {
+                  setWalletBalance(receipt.walletBalance);
+                  onUserUpdate?.({ ...currentUser, walletBalance: receipt.walletBalance });
                 }
                 setTopupSuccessMessage(`مبلغ ${new Intl.NumberFormat('fa-IR').format(added)} تومان با موفقیت از طریق درگاه زرین‌پال شارژ شد. (شماره ارجاع: ${receipt?.refId || 'تایید شده'})`);
                 setTimeout(() => setTopupSuccessMessage(null), 5000);

@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { profileFormDefaults } from '../lib/profile-form.js';
+import { fieldRules, normalizeDigits, validateFormData } from '../lib/form-validation.js';
 import { Service, User } from '../types.js';
 import FileUploader from './FileUploader.js';
 import PaymentGateway from './PaymentGateway.js';
@@ -15,12 +17,28 @@ interface RequestWizardProps {
 
 export default function RequestWizard({ service, currentUser, onBack, onFinish }: RequestWizardProps) {
   const [step, setStep] = useState(1);
-  const [formData, setFormData] = useState<Record<string, string>>({});
+  const [requestData, setRequestData] = useState<Record<string, string>>({});
+  const [useSavedProfile, setUseSavedProfile] = useState(true);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [uploadedFiles, setUploadedFiles] = useState<{ docName: string; name: string; url: string; fileType: string; size: string }[]>([]);
   const [uploadingCount, setUploadingCount] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdRequest, setCreatedRequest] = useState<any>(null);
   const [showPaymentGateway, setShowPaymentGateway] = useState(false);
+  const [discountCode, setDiscountCode] = useState('');
+  const [discountQuote, setDiscountQuote] = useState<{ amount: number; discountAmount: number; discountCode: string } | null>(null);
+  const [discountMessage, setDiscountMessage] = useState('');
+  const [checkingDiscount, setCheckingDiscount] = useState(false);
+  const payableAmount = createdRequest?.invoice?.amount ?? discountQuote?.amount ?? service.price;
+  const applyDiscount = async () => {
+    setCheckingDiscount(true); setDiscountMessage(''); setDiscountQuote(null);
+    try {
+      const res = await apiFetch('/api/v1/discounts/quote', { method: 'POST', body: JSON.stringify({ code: discountCode, serviceId: service.id }) });
+      const data = await res.json(); if (!res.ok) throw new Error(data.error);
+      setDiscountQuote(data); setDiscountMessage(`تخفیف ${formatPrice(data.discountAmount)} اعمال شد.`);
+    } catch (e) { setDiscountMessage(e instanceof Error ? e.message : 'بررسی کد ناموفق بود.'); }
+    finally { setCheckingDiscount(false); }
+  };
 
 
   const hasSufficientWallet = (currentUser.walletBalance || 0) >= service.price;
@@ -28,11 +46,35 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
     hasSufficientWallet ? 'wallet' : 'gateway'
   );
 
-  const safeFormSchema = Array.isArray(service.formSchema) ? service.formSchema : [];
+  const safeFormSchema = Array.isArray(service.formSchema) ? service.formSchema.map(fieldRules) : [];
+  const profileDefaults = profileFormDefaults(safeFormSchema, currentUser);
+  const hasProfileFields = safeFormSchema.some(field => Object.hasOwn(profileDefaults, field.name));
+  const formData = useSavedProfile ? { ...requestData, ...profileDefaults } : requestData;
   const safeRequiredDocs = Array.isArray(service.requiredDocuments) ? service.requiredDocuments : [];
 
   const handleInputChange = (fieldName: string, value: string) => {
-    setFormData({ ...formData, [fieldName]: value });
+    const field = safeFormSchema.find(f => f.name === fieldName);
+    const next = { ...formData, [fieldName]: field?.digitsOnly || field?.type === 'number' ? normalizeDigits(value) : value };
+    setRequestData(previous => ({ ...previous, [fieldName]: next[fieldName] }));
+    if (fieldErrors[fieldName]) {
+      const error = validateFormData(safeFormSchema, next).errors[fieldName];
+      setFieldErrors(previous => {
+        const updated = { ...previous };
+        if (error) updated[fieldName] = error;
+        else delete updated[fieldName];
+        return updated;
+      });
+    }
+  };
+
+  const validateField = (name: string) => {
+    const error = validateFormData(safeFormSchema, formData).errors[name];
+    setFieldErrors(previous => {
+      const next = { ...previous };
+      if (error) next[name] = error;
+      else delete next[name];
+      return next;
+    });
   };
 
   const handleFileUpload = (docName: string, fileInfo: { name: string; url: string; fileType: string; size: string; fileId?: string }) => {
@@ -44,13 +86,11 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   };
 
   const validateStep1 = () => {
-    for (const field of safeFormSchema) {
-      if (field.required && !formData[field.name]) {
-        alert(`لطفاً فیلد «${field.label}» را پر کنید.`);
-        return false;
-      }
-    }
-    return true;
+    const { errors } = validateFormData(safeFormSchema, formData);
+    setFieldErrors(errors);
+    const first = safeFormSchema.find(field => errors[field.name]);
+    if (first) document.getElementById(`request-field-${first.name}`)?.focus();
+    return !first;
   };
 
   const validateStep2 = () => {
@@ -78,6 +118,8 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   };
 
   const handleCreateRequest = async () => {
+    if (!validateStep1()) { setStep(1); return; }
+    if (discountCode.trim() && !discountQuote && !createdRequest) { setDiscountMessage('ابتدا کد تخفیف را بررسی کنید یا آن را پاک کنید.'); return; }
     if (uploadingCount > 0) {
       alert("مدارک در حال ارسال هستند، لطفاً چند لحظه صبر کنید.");
       return;
@@ -102,10 +144,11 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                 .map((f) => (f.url.match(/\/api\/v1\/files\/([a-f0-9]+)/) || [])[1])
                 .filter(Boolean),
             },
-            invoiceAmount: service.price
+            discountCode: discountQuote?.discountCode
           })
         });
         const data = await response.json();
+        if (!response.ok && data.fieldErrors) { setFieldErrors(data.fieldErrors); setStep(1); return; }
         if (!response.ok) throw new Error(data.error || 'خطا در ثبت اولیه پرونده');
         targetReq = data.request;
         setCreatedRequest(targetReq);
@@ -133,7 +176,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
       }
 
       // Step 3: Handle Payment Method
-      if (selectedPaymentMethod === 'wallet') {
+      if (selectedPaymentMethod === 'wallet' || finalReq.invoice.amount === 0) {
         const payResponse = await apiFetch(`/api/v1/requests/${finalReq.id}/pay`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -182,7 +225,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   if (showPaymentGateway && createdRequest) {
     return (
       <PaymentGateway
-        amount={service.price}
+        amount={createdRequest.invoice.amount}
         trackingCode={createdRequest.trackingCode}
         serviceTitle={service.title}
         requestId={createdRequest.id}
@@ -247,6 +290,30 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
               <p className="text-xs text-gray-400 mt-1">لطفاً مقادیر و اطلاعات مربوط به خدمت «{service.title}» را با دقت وارد فرمایید.</p>
             </div>
 
+            {hasProfileFields && (
+              <fieldset className="rounded-2xl border border-purple-100 bg-purple-50/50 p-4 space-y-3">
+                <legend className="px-1 text-sm font-bold text-slate-900">اطلاعات شخصی متقاضی</legend>
+                <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
+                  {[
+                    { saved: true, label: 'استفاده از اطلاعات ذخیره‌شده' },
+                    { saved: false, label: 'اطلاعات جدید برای این درخواست' },
+                  ].map(option => (
+                    <label key={String(option.saved)} className="flex min-h-11 items-center gap-2 cursor-pointer text-sm text-slate-800">
+                      <input type="radio" name="request-profile-source" checked={useSavedProfile === option.saved}
+                        onChange={() => { setUseSavedProfile(option.saved); setFieldErrors({}); }}
+                        className="h-4 w-4 accent-[#9c27b0] focus-visible:outline-2 focus-visible:outline-purple-700" />
+                      {option.label}
+                    </label>
+                  ))}
+                </div>
+                <p role="status" className="text-xs leading-6 text-slate-600">
+                  {useSavedProfile
+                    ? 'اطلاعات موجود در پروفایل خودکار وارد شده‌اند. برای تغییر آن‌ها در این پرونده، گزینهٔ اطلاعات جدید را انتخاب کنید. فیلدهای خالی را تکمیل کنید.'
+                    : 'اطلاعات جدید فقط برای همین درخواست استفاده می‌شوند و پروفایل شما را تغییر نمی‌دهند.'}
+                </p>
+              </fieldset>
+            )}
+
             <div className="space-y-4 pt-4 border-t border-gray-50">
               {safeFormSchema.length === 0 ? (
                 <div className="p-4 bg-slate-50 rounded-xl text-xs text-slate-500 text-center">
@@ -255,13 +322,18 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
               ) : (
                 safeFormSchema.map((field) => (
                   <div key={field.name} className="space-y-1.5">
-                    <label className="text-xs font-semibold text-gray-700 flex items-center gap-1">
+                    <label htmlFor={`request-field-${field.name}`} className="text-xs font-semibold text-gray-700 flex items-center gap-1">
                       <span>{field.label}</span>
                       {field.required && <span className="text-rose-500 font-bold">*</span>}
                     </label>
 
                     {field.type === 'textarea' ? (
                       <textarea
+                        id={`request-field-${field.name}`}
+                        aria-invalid={!!fieldErrors[field.name]}
+                        aria-describedby={`request-help-${field.name}`}
+                        onBlur={() => validateField(field.name)}
+                        disabled={useSavedProfile && Object.hasOwn(profileDefaults, field.name)}
                         value={formData[field.name] || ''}
                         onChange={(e) => handleInputChange(field.name, e.target.value)}
                         placeholder={`محل درج ${field.label}...`}
@@ -271,6 +343,10 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                       />
                     ) : field.type === 'select' ? (
                       <select
+                        id={`request-field-${field.name}`}
+                        aria-invalid={!!fieldErrors[field.name]}
+                        aria-describedby={`request-help-${field.name}`}
+                        disabled={useSavedProfile && Object.hasOwn(profileDefaults, field.name)}
                         value={formData[field.name] || ''}
                         onChange={(e) => handleInputChange(field.name, e.target.value)}
                         className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white outline-none p-3.5 rounded-xl text-sm transition-all"
@@ -283,7 +359,14 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                       </select>
                     ) : (
                       <input
-                        type={field.type === 'number' ? 'number' : 'text'}
+                        id={`request-field-${field.name}`}
+                        type="text"
+                        inputMode={field.digitsOnly ? 'numeric' : field.type === 'number' ? 'decimal' : 'text'}
+                        dir={field.digitsOnly || field.type === 'number' ? 'ltr' : undefined}
+                        aria-invalid={!!fieldErrors[field.name]}
+                        aria-describedby={`request-help-${field.name}`}
+                        onBlur={() => validateField(field.name)}
+                        disabled={useSavedProfile && Object.hasOwn(profileDefaults, field.name)}
                         value={formData[field.name] || ''}
                         onChange={(e) => handleInputChange(field.name, e.target.value)}
                         placeholder={`مثال: وارد کردن ${field.label}`}
@@ -291,6 +374,11 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                         required={field.required}
                       />
                     )}
+                    <p id={`request-help-${field.name}`} aria-live="polite" className={`min-h-5 text-xs ${fieldErrors[field.name] ? 'text-rose-700' : 'text-slate-600'}`}>
+                      {fieldErrors[field.name] || (field.minLength && field.minLength === field.maxLength
+                        ? `دقیقاً ${field.minLength} ${field.digitsOnly ? 'رقم' : 'کاراکتر'}`
+                        : [field.minLength && `حداقل ${field.minLength} کاراکتر`, field.maxLength && `حداکثر ${field.maxLength} کاراکتر`, field.digitsOnly && 'فقط رقم'].filter(Boolean).join('، '))}
+                    </p>
                   </div>
                 ))
               )}
@@ -364,21 +452,31 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                 </h3>
                 <div className="space-y-2">
                   {uploadedFiles.map((file, idx) => (
-                    <div key={idx} className="flex justify-between items-center text-xs bg-white p-2.5 rounded-lg border border-gray-100">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] bg-purple-50 text-[#9c27b0] px-2 py-0.5 rounded font-bold border border-purple-100">{file.docName}</span>
-                        <span className="text-gray-600 max-w-[200px] truncate" dir="ltr">{file.name}</span>
+                    <div key={idx} className="min-w-0 flex justify-between items-center gap-2 text-xs bg-white p-2.5 rounded-lg border border-gray-100">
+                      <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
+                        <span className="max-w-full [overflow-wrap:anywhere] text-[10px] bg-purple-50 text-[#9c27b0] px-2 py-0.5 rounded font-bold border border-purple-100">{file.docName}</span>
+                        <span className="min-w-0 flex-1 text-gray-600 truncate" dir="auto" title={file.name}>{file.name}</span>
                       </div>
-                      <span className="text-gray-400 font-mono text-[10px]">{file.size}</span>
+                      <span className="shrink-0 text-gray-400 font-mono text-[10px]">{file.size}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
               {/* Payment Details */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+                <label htmlFor="discount-code" className="block text-sm font-bold">کد تخفیف</label>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <input id="discount-code" dir="ltr" maxLength={40} value={discountCode} disabled={checkingDiscount || isSubmitting || !!createdRequest} onChange={e => { setDiscountCode(e.target.value.toUpperCase()); setDiscountQuote(null); setDiscountMessage(''); }} className="min-w-0 w-full min-h-11 border border-slate-300 rounded-xl px-3" />
+                  <button type="button" disabled={checkingDiscount || isSubmitting || !!createdRequest || !discountCode.trim()} onClick={applyDiscount} className="btn-primary min-h-11 px-5 shrink-0">{checkingDiscount ? 'در حال بررسی…' : 'بررسی و اعمال'}</button>
+                </div>
+                <p role="status" className="min-h-6 text-sm text-slate-600">{discountMessage}</p>
+                <p className="text-xs text-slate-500">با صدور فاکتور، یک نوبت استفاده از کد ثبت می‌شود. کد پس از صدور فاکتور قابل تغییر نیست.</p>
+                {(discountQuote || createdRequest?.invoice?.discountCode) && <p className="text-sm">مبلغ اولیه: {formatPrice(createdRequest?.invoice?.originalAmount ?? service.price)} · تخفیف: {formatPrice(createdRequest?.invoice?.discountAmount ?? discountQuote?.discountAmount ?? 0)}</p>}
+              </div>
               <div className="bg-purple-50/50 p-5 rounded-2xl border border-purple-100/60 flex justify-between items-center text-sm">
                 <span className="font-bold text-gray-700">مجموع هزینه پرداخت خدمت:</span>
-                <span className="font-black text-[#9c27b0] text-lg">{formatPrice(service.price)}</span>
+                <span className="font-black text-[#9c27b0] text-lg">{formatPrice(payableAmount)}</span>
               </div>
 
               {/* Payment Method Selection */}
@@ -417,14 +515,14 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                       />
                     </div>
 
-                    {(currentUser.walletBalance || 0) >= service.price ? (
+                    {(currentUser.walletBalance || 0) >= payableAmount ? (
                       <span className="text-[11px] bg-emerald-50 text-emerald-700 font-bold px-2 py-1 rounded-md border border-emerald-200 flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                         <span>موجودی کافی (پرداخت آنی بدون معطلی)</span>
                       </span>
                     ) : (
                       <span className="text-[11px] bg-amber-50 text-amber-800 font-bold px-2 py-1 rounded-md border border-amber-200">
-                        کسری موجودی: {formatPrice(service.price - (currentUser.walletBalance || 0))}
+                        کسری موجودی: {formatPrice(payableAmount - (currentUser.walletBalance || 0))}
                       </span>
                     )}
                   </div>
@@ -572,7 +670,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                     <Wallet className="w-4.5 h-4.5" />
                     <span>
                       {hasSufficientWallet
-                        ? `پرداخت آنی از موجودی کیف پول (${formatPrice(service.price)})`
+                        ? `پرداخت آنی از موجودی کیف پول (${formatPrice(payableAmount)})`
                         : 'موجودی کیف پول ناکافی است (درگاه بانکی را انتخاب کنید)'}
                     </span>
                   </>

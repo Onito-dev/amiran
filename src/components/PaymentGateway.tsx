@@ -18,6 +18,7 @@ import { formatPrice, formatNumber } from '../utils/jalali.js';
 import { detectCardBank } from '../utils/zarinpal';
 
 export interface PaymentGatewayReceipt {
+  walletBalance?: number;
   refId: string;
   cardPan: string;
   authority: string;
@@ -227,6 +228,7 @@ export default function PaymentGateway({
       if (response.ok && data.success) {
         const timestamp = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) + ' - ' + new Date().toLocaleDateString('fa-IR');
         const receipt: PaymentGatewayReceipt = {
+          walletBalance: data.walletBalance,
           refId: data.refId,
           cardPan: data.cardPan || `${fullCardNumber.slice(0, 4)}-****-****-${fullCardNumber.slice(12)}`,
           authority: authority,

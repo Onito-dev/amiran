@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { Service, ServiceRequest, DynamicFormField } from '../types.js';
+import { fieldRules, validateFormSchema } from '../lib/form-validation.js';
+import AdminRequests from './AdminRequests';
+import PromotionsAdmin from './PromotionsAdmin';
+import { Service, ServiceRequest, DynamicFormField, User } from '../types.js';
 import { Plus, Trash, Edit2, TrendingUp, DollarSign, FileText, Settings, Users, ClipboardList, CheckSquare, Layers, HelpCircle, Save } from 'lucide-react';
 import { formatPrice, formatNumber } from '../utils/jalali.js';
 
@@ -7,13 +10,19 @@ interface DashboardAdminProps {
   services: Service[];
   requests: ServiceRequest[];
   categories: string[];
+  currentUser: User;
+  requestsLoading: boolean;
+  requestsError: string | null;
+  onRefreshRequests: () => Promise<void>;
+  onUpdateStatus: (id: string, payload: any) => Promise<void> | void;
+  onSendMessage: (id: string, content: string) => Promise<void> | void;
   onAddService: (service: any) => void;
   onEditService: (id: string, service: any) => void;
   onDeleteService: (id: string) => void;
 }
 
-export default function DashboardAdmin({ services, requests, categories, onAddService, onEditService, onDeleteService }: DashboardAdminProps) {
-  const [activeMenu, setActiveMenu] = useState<'stats' | 'services' | 'categories'>('stats');
+export default function DashboardAdmin({ services, requests, categories, currentUser, requestsLoading, requestsError, onRefreshRequests, onUpdateStatus, onSendMessage, onAddService, onEditService, onDeleteService }: DashboardAdminProps) {
+  const [activeMenu, setActiveMenu] = useState<'requests' | 'stats' | 'services' | 'categories' | 'promotions'>('requests');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Service Creator state
@@ -27,7 +36,7 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
   const [estCompletionDays, setEstCompletionDays] = useState('3');
   const [requiredDocsText, setRequiredDocsText] = useState(''); // comma separated
   const [formSchema, setFormSchema] = useState<DynamicFormField[]>([
-    { name: 'nationalCode', label: 'کد ملی ۱۰ رقمی', type: 'text', required: true }
+    { name: 'nationalCode', label: 'کد ملی ۱۰ رقمی', type: 'text', required: true, minLength: 10, maxLength: 10, digitsOnly: true }
   ]);
 
   // Statistics summaries
@@ -85,7 +94,7 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
     setCategory(service.category);
     setEstCompletionDays(service.estCompletionDays.toString());
     setRequiredDocsText(service.requiredDocuments.join(', '));
-    setFormSchema(service.formSchema);
+    setFormSchema(service.formSchema.map(fieldRules));
     setShowServiceForm(true);
   };
 
@@ -97,12 +106,17 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
     setCategory(categories[0] || 'خدمات عمومی');
     setEstCompletionDays('3');
     setRequiredDocsText('');
-    setFormSchema([{ name: 'nationalCode', label: 'کد ملی ۱۰ رقمی', type: 'text', required: true }]);
+    setFormSchema([{ name: 'nationalCode', label: 'کد ملی ۱۰ رقمی', type: 'text', required: true, minLength: 10, maxLength: 10, digitsOnly: true }]);
     setShowServiceForm(true);
   };
 
   const handleSaveService = (e: React.FormEvent) => {
     e.preventDefault();
+    const schemaError = validateFormSchema(formSchema);
+    if (schemaError) {
+      setFeedback({ type: 'error', text: schemaError });
+      return;
+    }
     if (!title || !price || !description) {
       setFeedback({ type: 'error', text: 'لطفاً عنوان، توضیحات و تعرفه خدمت را کامل کنید.' });
       return;
@@ -147,8 +161,10 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
             <h3 className="text-[10px] font-black text-slate-400 px-3 pb-2 border-b border-slate-100 uppercase">کنترل پنل مدیریت</h3>
             
             {[
-              { id: 'stats', label: "آمارهای کلیدی مال و فنی", icon: <TrendingUp className="w-4 h-4" /> },
-              { id: 'services', label: "مدیریت خدمات و فرم‌ها", icon: <Settings className="w-4 h-4" /> }
+              { id: 'requests', label: 'درخواست‌ها و روند انجام', icon: <ClipboardList className="w-4 h-4" /> },
+              { id: 'stats', label: "گزارش مالی و عملکرد", icon: <TrendingUp className="w-4 h-4" /> },
+              { id: 'services', label: "مدیریت خدمات و فرم‌ها", icon: <Settings className="w-4 h-4" /> },
+              { id: 'promotions', label: 'دعوت و کد تخفیف', icon: <Users className="w-4 h-4" /> }
             ].map((item) => (
               <button
                 key={item.id}
@@ -166,14 +182,11 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
             ))}
           </div>
 
-          <div className="bg-slate-950 text-white p-5 rounded-xl border border-slate-900 space-y-2 text-center shadow-md">
-            <p className="text-[10px] text-slate-400">سامانه متصل به بانک مرکزی و ثبت احوال</p>
-            <p className="text-xs font-black text-emerald-400">● وضعیت شبکه: متصل و پایدار</p>
-          </div>
         </div>
 
         {/* Content Panel */}
         <div className="lg:col-span-9 space-y-6">
+          {activeMenu === 'promotions' && <PromotionsAdmin services={services} />}
 
           {/* Action feedback (replaces blocking browser alerts) */}
           {feedback && (
@@ -360,12 +373,30 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
                         <div className="col-span-1 text-center">
                           <button
                             type="button"
+                            aria-label={`حذف فیلد ${field.label}`}
                             onClick={() => handleRemoveField(idx)}
                             className="p-1 text-rose-500 hover:bg-rose-50 rounded"
                           >
                             <Trash className="w-3.5 h-3.5" />
                           </button>
                         </div>
+                        {field.type !== 'select' && (
+                          <div className="col-span-full grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-slate-200 pt-3">
+                            {(['minLength', 'maxLength'] as const).map(key => (
+                              <label key={key} className="space-y-1 text-slate-600">
+                                <span>{key === 'minLength' ? 'حداقل تعداد کاراکتر / رقم' : 'حداکثر تعداد کاراکتر / رقم'}</span>
+                                <input type="number" min={1} step={1} value={fieldRules(field)[key] ?? ''}
+                                  onChange={e => handleFieldChange(idx, key, e.target.value === '' ? undefined : Number(e.target.value))}
+                                  className="w-full min-h-11 bg-white border border-slate-300 focus:border-[#9c27b0] rounded-lg px-3" />
+                              </label>
+                            ))}
+                            <label className="flex items-center gap-2 min-h-11 text-slate-600">
+                              <input type="checkbox" checked={fieldRules(field).digitsOnly ?? false} onChange={e => handleFieldChange(idx, 'digitsOnly', e.target.checked)} />
+                              فقط رقم (۰ تا ۹)
+                            </label>
+                            <p className="col-span-full text-slate-600">برای طول دقیق، حداقل و حداکثر را برابر بگذارید؛ مثلاً کد ملی: هر دو ۱۰ و «فقط رقم» فعال. خالی یعنی بدون محدودیت.</p>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -382,7 +413,11 @@ export default function DashboardAdmin({ services, requests, categories, onAddSe
 
               </form>
             </div>
-          ) : activeMenu === 'stats' ? (
+          ) : activeMenu === 'requests' ? (
+            <AdminRequests requests={requests} services={services} currentUser={currentUser}
+              loading={requestsLoading} error={requestsError} onRefresh={onRefreshRequests}
+              onUpdateStatus={onUpdateStatus} onSendMessage={onSendMessage} />
+          ) : activeMenu === 'promotions' ? null : activeMenu === 'stats' ? (
             /* Stats Analytics Panel */
             <div className="space-y-6 animate-fade-in">
               {/* Cards Grid */}

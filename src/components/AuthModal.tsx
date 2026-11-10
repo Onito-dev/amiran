@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Shield, Phone, User as UserIcon, LogIn, X, Mail, KeyRound, ArrowRight, RotateCcw, CheckCircle2, MessageSquare } from 'lucide-react';
 import { User } from '../types.js';
-import { setToken, getToken } from '../utils/api.js';
+import { setToken, getToken, apiFetch } from '../utils/api.js';
 import { formatPhoneNumber } from '../utils/jalali.js';
 
 interface AuthModalProps {
@@ -156,7 +156,8 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
     }
 
     try {
-      const response = await fetch('/api/v1/auth/verify-otp', {
+      const response = await apiFetch('/api/v1/auth/verify-otp', {
+        auth: false,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

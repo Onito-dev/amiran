@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import seedDataJson from "../db.json";
 import { db } from "./index";
 import { users, services, serviceRequests } from "./schema";
+import { ensurePromotionTables } from './promotions-init';
 
 interface SeedUser {
   id: string;
@@ -285,6 +286,7 @@ export function initDatabaseIfNeeded(): Promise<void> {
   if (!dbInitPromise) {
     dbInitPromise = (async () => {
       await ensureTablesExist();
+      await ensurePromotionTables();
       await seedDatabase();
     })().catch((err) => {
       dbInitPromise = null;
