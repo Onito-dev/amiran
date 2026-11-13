@@ -1,5 +1,6 @@
 import PageHeading from './PageHeading';
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import IranPlateInput from './IranPlateInput';
 import { profileFormDefaults } from '../lib/profile-form.js';
 import { fieldRules, normalizeDigits, validateFormData } from '../lib/form-validation.js';
 import { Service, User } from '../types.js';
@@ -21,6 +22,10 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   const [requestData, setRequestData] = useState<Record<string, string>>({});
   const [useSavedProfile, setUseSavedProfile] = useState(true);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [documentErrors, setDocumentErrors] = useState<Record<string, string>>({});
+  const [stepError, setStepError] = useState('');
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (stepError) errorRef.current?.focus(); }, [stepError, step]);
   const [uploadedFiles, setUploadedFiles] = useState<{ docName: string; name: string; url: string; fileType: string; size: string }[]>([]);
   const [uploadingCount, setUploadingCount] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -84,29 +89,37 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
       const filtered = prev.filter((f) => f.docName !== docName);
       return [...filtered, { docName, ...fileInfo }];
     });
+    setDocumentErrors(previous => { const next = { ...previous }; delete next[docName]; return next; });
   };
 
   const validateStep1 = () => {
     const { errors } = validateFormData(safeFormSchema, formData);
     setFieldErrors(errors);
     const first = safeFormSchema.find(field => errors[field.name]);
-    if (first) document.getElementById(`request-field-${first.name}`)?.focus();
+    if (first) {
+      setStepError('لطفاً فیلدهای مشخص‌شده را اصلاح یا تکمیل کنید.');
+      requestAnimationFrame(() => errorRef.current?.focus());
+    }
     return !first;
   };
 
   const validateStep2 = () => {
     if (uploadingCount > 0) {
-      alert("مدارک در حال بارگذاری هستند، لطفاً تا اتمام آپلود فایل‌ها چند لحظه صبر نمایید.");
+      setStepError('بارگذاری مدارک هنوز تمام نشده است. لطفاً چند لحظه صبر کنید.');
       return false;
     }
-    if (safeRequiredDocs.length > 0 && uploadedFiles.length < safeRequiredDocs.length) {
-      alert("لطفاً تمامی مدارک الزامی ذکر شده را بارگذاری نمایید.");
+    const missing = safeRequiredDocs.filter(doc => !uploadedFiles.some(file => file.docName === doc));
+    setDocumentErrors(Object.fromEntries(missing.map(doc => [doc, `«${doc}» را بارگذاری کنید.`])));
+    if (missing.length) {
+      setStepError('مدارک مشخص‌شده هنوز بارگذاری نشده‌اند.');
+      requestAnimationFrame(() => errorRef.current?.focus());
       return false;
     }
     return true;
   };
 
   const handleNext = () => {
+    setStepError('');
     if (step === 1) {
       if (validateStep1()) setStep(2);
     } else if (step === 2) {
@@ -115,11 +128,13 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
   };
 
   const handlePrev = () => {
+    setStepError('');
     if (step > 1) setStep(step - 1);
   };
 
   const handleCreateRequest = async () => {
     if (!validateStep1()) { setStep(1); return; }
+    if (!validateStep2()) { setStep(2); return; }
     if (discountCode.trim() && !discountQuote && !createdRequest) { setDiscountMessage('ابتدا کد تخفیف را بررسی کنید یا آن را پاک کنید.'); return; }
     if (uploadingCount > 0) {
       alert("مدارک در حال ارسال هستند، لطفاً چند لحظه صبر کنید.");
@@ -149,7 +164,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
           })
         });
         const data = await response.json();
-        if (!response.ok && data.fieldErrors) { setFieldErrors(data.fieldErrors); setStep(1); return; }
+        if (!response.ok && data.fieldErrors) { setFieldErrors(data.fieldErrors); setStepError(data.error || 'فیلدهای مشخص‌شده را اصلاح کنید.'); setStep(1); return; }
         if (!response.ok) throw new Error(data.error || 'خطا در ثبت اولیه پرونده');
         targetReq = data.request;
         setCreatedRequest(targetReq);
@@ -164,6 +179,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
           body: JSON.stringify({
             documents: uploadedFiles.map(f => ({
               name: f.name,
+              docName: f.docName,
               url: f.url,
               fileType: f.fileType,
               size: f.size
@@ -259,6 +275,11 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
 
       {/* Wizard Step Content panels */}
       <div className="request-content app-panel">
+        {stepError && <div ref={errorRef} tabIndex={-1} role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+          <p>{stepError}</p>
+          <ul>{step === 1 && safeFormSchema.filter(field => fieldErrors[field.name]).map(field => <li key={field.name}><a className="underline" href={`#request-field-${field.name}`} onClick={event => { event.preventDefault(); document.getElementById(`request-field-${field.name}`)?.focus(); }}>{fieldErrors[field.name]}</a></li>)}
+          {step === 2 && safeRequiredDocs.filter(doc => documentErrors[doc]).map((doc) => <li key={doc}>{documentErrors[doc]}</li>)}</ul>
+        </div>}
         
         {/* Step 1: Form Inputs */}
         {step === 1 && (
@@ -273,7 +294,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                 <legend className="px-1 text-sm font-bold text-slate-900">اطلاعات شخصی متقاضی</legend>
                 <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
                   {[
-                    { saved: true, label: 'استفاده از اطلاعات ذخیره‌شده' },
+                    { saved: true, label: 'اطلاعات هویتی ذخیره‌شده در پنل کاربری' },
                     { saved: false, label: 'اطلاعات جدید برای این درخواست' },
                   ].map(option => (
                     <label key={String(option.saved)} className="flex min-h-11 items-center gap-2 cursor-pointer text-sm text-slate-800">
@@ -305,7 +326,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                       {field.required && <span className="text-rose-500 font-bold">*</span>}
                     </label>
 
-                    {field.type === 'textarea' ? (
+                    {field.type === 'iran-plate' ? <IranPlateInput id={`request-field-${field.name}`} value={formData[field.name] || ''} onChange={value => handleInputChange(field.name, value)} invalid={!!fieldErrors[field.name]} describedBy={`request-help-${field.name}`} onBlur={() => validateField(field.name)} /> : field.type === 'textarea' ? (
                       <textarea
                         id={`request-field-${field.name}`}
                         aria-invalid={!!fieldErrors[field.name]}
@@ -325,6 +346,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                         aria-invalid={!!fieldErrors[field.name]}
                         aria-describedby={`request-help-${field.name}`}
                         disabled={useSavedProfile && Object.hasOwn(profileDefaults, field.name)}
+                        onBlur={() => validateField(field.name)}
                         value={formData[field.name] || ''}
                         onChange={(e) => handleInputChange(field.name, e.target.value)}
                         className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] focus:bg-white outline-none p-3.5 rounded-xl text-sm transition-all"
@@ -383,6 +405,9 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                     key={idx}
                     label={`سند شماره ${idx + 1}`}
                     requiredDocName={doc}
+                    initialFile={uploadedFiles.find(file => file.docName === doc)}
+                    validationError={documentErrors[doc]}
+                    onFileRemoved={() => setUploadedFiles(previous => previous.filter(file => file.docName !== doc))}
                     onFileUploaded={(fileInfo) => handleFileUpload(doc, fileInfo)}
                     onUploadStart={() => setUploadingCount((prev) => prev + 1)}
                     onUploadEnd={() => setUploadingCount((prev) => Math.max(0, prev - 1))}

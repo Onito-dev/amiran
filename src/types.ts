@@ -12,12 +12,15 @@ export interface User {
   nationalId?: string;
   address?: string;
   postalCode?: string;
+  gender?: string;
+  birthDate?: string;
+  occupation?: string;
 }
 
 export interface DynamicFormField {
   name: string;
   label: string;
-  type: 'text' | 'number' | 'textarea' | 'select';
+  type: 'text' | 'number' | 'textarea' | 'select' | 'iran-plate';
   required: boolean;
   options?: string[];
   minLength?: number;
@@ -41,6 +44,7 @@ export interface Service {
 export interface UploadedFile {
   id: string;
   name: string;
+  docName?: string;
   url: string;
   fileType: string;
   size: string;

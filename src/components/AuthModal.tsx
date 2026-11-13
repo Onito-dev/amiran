@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Shield, Phone, User as UserIcon, LogIn, X, Mail, KeyRound, ArrowRight, RotateCcw, CheckCircle2, MessageSquare } from 'lucide-react';
+import { Shield, Phone, User as UserIcon, LogIn, X, Mail, KeyRound, ArrowRight, RotateCcw, CheckCircle2 } from 'lucide-react';
 import { User } from '../types.js';
 import { setToken, getToken, apiFetch } from '../utils/api.js';
 import { formatPhoneNumber } from '../utils/jalali.js';
@@ -35,19 +35,16 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
   const [isLiveSms, setIsLiveSms] = useState<boolean>(false);
 
   // Timer for OTP expiration (120 seconds)
-  const [timerSeconds, setTimerSeconds] = useState(120);
+  const [timerSeconds, setTimerSeconds] = useState(0);
+  const [otpExpiresAt, setOtpExpiresAt] = useState(0);
 
   useEffect(() => {
-    let interval: any = null;
-    if (step === 'otp' && timerSeconds > 0) {
-      interval = setInterval(() => {
-        setTimerSeconds((prev) => (prev > 0 ? prev - 1 : 0));
-      }, 1000);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [step, timerSeconds]);
+    if (!otpExpiresAt) return;
+    const updateTimer = () => setTimerSeconds(Math.max(0, Math.ceil((otpExpiresAt - Date.now()) / 1000)));
+    updateTimer();
+    const interval = setInterval(updateTimer, 1000);
+    return () => clearInterval(interval);
+  }, [otpExpiresAt]);
 
   // Reset modal state on close or open
   useEffect(() => {
@@ -109,7 +106,8 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
         setDevCode(null);
       }
 
-      setTimerSeconds(data.expiresIn || 120);
+      setTimerSeconds(120);
+      setOtpExpiresAt(Date.now() + 120_000);
       setStep('otp');
       setSuccessInfo(data.message || 'کد تایید پیامکی ارسال شد.');
     } catch (err: any) {
@@ -142,7 +140,9 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
       if (data.devCode) {
         setDevCode(data.devCode);
       }
-      setTimerSeconds(data.expiresIn || 120);
+      setTimerSeconds(120);
+      setOtpExpiresAt(Date.now() + 120_000);
+      setOtpCode('');
       setSuccessInfo('کد تایید جدید پیامکی ارسال گردید.');
     } catch (err: any) {
       setError(err.message || 'خطا در ارسال مجدد کد.');
@@ -230,13 +230,10 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
           <div className="text-center space-y-1.5">
             <h2 id="auth-title" className="text-lg font-black text-slate-900">
               {step === 'phone'
-                ? isRegister ? 'ثبت‌نام در پیشخوان امیرانت' : 'ورود با رمز یکبار مصرف'
+                ? isRegister ? 'ثبت‌نام در پیشخوان امیرانت' : 'ورود با رمز پیامک یکبار مصرف'
                 : 'تایید شماره تلفن همراه'}
             </h2>
-            <p className="text-xs text-slate-500 font-medium">
-              {step === 'phone' ? (
-                'رمز یکبار مصرف (OTP) از طریق پیامک به خط شما ارسال خواهد شد'
-              ) : (
+            {step === 'otp' && <p className="text-xs text-slate-500 font-medium">
                 <span>
                   کد ۵ رقمی ارسال شده به شماره{' '}
                   <span dir="ltr" className="font-bold font-mono text-slate-800 inline-block" style={{ unicodeBidi: 'isolate' }}>
@@ -244,8 +241,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                   </span>{' '}
                   را وارد کنید
                 </span>
-              )}
-            </p>
+            </p>}
           </div>
 
           {/* Alert Messages */}
@@ -270,7 +266,6 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
               <div className="space-y-1.5">
                 <div className="flex justify-between items-center text-xs">
                   <label htmlFor="auth-phone" className="font-bold text-slate-700">شماره تلفن همراه:</label>
-                  <span className="text-[10px] text-slate-400 font-medium">۱۱ رقم، با پیش‌شماره ۰۹</span>
                 </div>
                 <div className="relative">
                   <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400">
@@ -346,16 +341,6 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                 </div>
               )}
 
-              {/* Delivery notice — provider internals (pattern code / sender line)
-                  are intentionally never exposed to end users. */}
-              <div className="bg-purple-50/70 border border-purple-200/70 rounded-xl p-3 text-[11px] text-purple-900 flex items-start gap-2">
-                <MessageSquare className="w-3.5 h-3.5 text-[#9c27b0] shrink-0 mt-0.5" />
-                <span className="leading-relaxed">
-                  کد تایید یکبارمصرف از طریق سامانهٔ پیامک رسمی امیرانت برای شماره شما ارسال می‌شود و
-                  اعتبار آن ۲ دقیقه است.
-                </span>
-              </div>
-
               {/* Submit Button */}
               <button
                 type="submit"
@@ -367,7 +352,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                 ) : (
                   <>
                     <LogIn className="w-4 h-4" />
-                    <span>دریافت کد تایید یکبار مصرف</span>
+                    <span>دریافت کد ورود</span>
                   </>
                 )}
               </button>
@@ -424,7 +409,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModal
                     <span>کد تایید ۵ رقمی:</span>
                   </label>
                   <span className="text-[11px] font-mono text-slate-500">
-                    زمان باقیمانده: <strong className={timerSeconds < 20 ? 'text-rose-600' : 'text-slate-700'}>{formatTimer(timerSeconds)}</strong>
+                    زمان باقیمانده: <strong dir="ltr" className={`inline-block ${timerSeconds < 20 ? 'text-rose-600' : 'text-slate-700'}`}>{formatTimer(timerSeconds)}</strong>
                   </span>
                 </div>
                 

@@ -133,7 +133,7 @@ export default function AdminRequests({ requests, services, currentUser, loading
         <legend className="font-bold">مدارک و نتیجه نهایی</legend>
         {!selected.documents.length && <p className="text-sm text-slate-600">مدرکی بارگذاری نشده است.</p>}
         {selected.documents.map(doc => <div key={doc.id} className="rounded-xl border border-slate-200 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm break-all">{doc.name} — {({ approved: 'تأییدشده', rejected: 'ردشده', pending: 'در انتظار بررسی' })[doc.status]}</p><button className={button} onClick={() => void download(doc.url, doc.name)}>دریافت مدرک</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm break-words">{doc.docName && <strong className="block">{doc.docName}</strong>}{doc.name} — {({ approved: 'تأییدشده', rejected: 'ردشده', pending: 'در انتظار بررسی' })[doc.status]}</p><button className={button} onClick={() => void download(doc.url, doc.name)}>دریافت مدرک</button></div>
           <label className="block text-sm">نتیجه بررسی
             <select className={`${control} mt-2`} value={approvals[doc.id]?.status || ''} onChange={e => {
               const value = e.target.value;

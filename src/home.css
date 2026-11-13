@@ -165,7 +165,7 @@ section[id],[id="catalog-results"] { scroll-margin-top:96px; }
 .tracking-form-area { min-width:0; }
 .tracking-form-area label { display:block; font-size:12px; font-weight:600; margin-bottom:10px; }
 .tracking-input-row { display:flex; gap:8px; }
-.tracking-input-row input { width:100%; min-width:0; min-height:48px; border:1px solid #b6bdcc; border-radius:10px; padding:10px 14px; background:var(--app-background); font-size:15px; font-variant-numeric:tabular-nums; }
+.tracking-input-row input { width:100%; min-width:0; min-height:48px; border:1px solid #b6bdcc; border-radius:10px; padding:10px 14px; background:var(--app-background); font-size:15px; font-variant-numeric:tabular-nums; text-align:right; }
 .field-hint { font-size:11px; color:var(--home-muted); margin-top:9px; line-height:1.9; }
 .tracking-error { margin-top:16px; background:#fff1f2; color:#9f1239; border:1px solid #fecdd3; border-radius:10px; padding:12px; font-size:13px; line-height:1.9; }
 .tracking-detail { margin-top:20px; border-top:1px solid var(--home-line); padding-top:18px; font-size:13px; }
@@ -211,8 +211,6 @@ section[id],[id="catalog-results"] { scroll-margin-top:96px; }
 .search-input input { width:100%; min-width:0; height:46px; font-size:14px; color:var(--home-ink); background:none; border:0; }
 .search-input:focus-within { border-color:var(--home-primary); box-shadow:0 0 0 3px #9c27b015; }
 .search-input input:focus-visible { outline:none; }
-.catalog-sort-field { width:190px; }
-.catalog-sort-field select { width:100%; height:48px; border:1px solid #b6bdcc; padding:8px 10px; border-radius:10px; font-size:12px; background:#fff; color:var(--home-ink); }
 .catalog-view-toggle { display:inline-flex; padding:3px; background:var(--app-background); border:1px solid var(--home-line); border-radius:10px; }
 .catalog-view-toggle button { display:inline-flex; width:44px; height:40px; align-items:center; justify-content:center; border-radius:7px; color:var(--home-muted); }
 .catalog-view-toggle button[aria-pressed="true"] { color:var(--home-primary); background:#fff; box-shadow:0 1px 4px #0f172a12; }
@@ -314,6 +312,18 @@ section[id],[id="catalog-results"] { scroll-margin-top:96px; }
 .dashboard-page :is(input:not([type="radio"]):not([type="checkbox"]),select,textarea) { min-height:44px; }
 .dashboard-page button { min-height:44px; }
 .dashboard-page .font-black { font-weight:750; }
+.dashboard-page .vault-table { min-width:720px; }
+.dashboard-page .vault-table th { white-space:nowrap; }
+.dashboard-page .vault-table td { vertical-align:middle; }
+.dashboard-page .vault-table td:last-child { min-width:160px; }
+.dashboard-page [aria-invalid="true"] { border-color:#be123c; }
+.request-page [aria-invalid="true"] { border-color:#be123c; background:#fff1f2; }
+.iran-plate { display:flex; align-items:stretch; width:min(100%,390px); min-height:64px; border:2px solid #475569; border-radius:8px; overflow:hidden; background:white; gap:4px; }
+.iran-plate input,.iran-plate select { min-width:0; border:0; border-radius:0; padding:6px 2px; text-align:center; background:transparent; font-size:20px; width:20%; }
+.iran-plate select { width:25%; font-size:16px; }
+.iran-plate-band { display:flex; align-items:flex-end; justify-content:center; background:#1e3a8a; color:white; padding:6px; font-size:11px; }
+.iran-plate-region { display:flex; flex:1; min-width:0; flex-direction:column; align-items:center; border-left:1px solid #475569; font-size:11px; padding-top:3px; }
+.iran-plate .iran-plate-region input { width:100%; min-height:36px; padding:0; }
 
 
 /* Responsive navigation, safe areas and content. */
@@ -417,9 +427,7 @@ section[id],[id="catalog-results"] { scroll-margin-top:96px; }
   .catalog-toolbar { padding:16px 14px 8px; }
   .catalog-control-row { flex-wrap:wrap; gap:14px 10px; margin-bottom:16px; }
   .catalog-search-field { flex:1 1 100%; }
-  .catalog-sort-field { flex:1; width:auto; }
   .search-input input { font-size:16px; }
-  .catalog-sort-field select { font-size:13px; }
   .catalog-grid { grid-template-columns:1fr; gap:14px; }
   .catalog-toolbar .category-tabs { margin-top:4px; }
   .service-tile { padding:20px; }

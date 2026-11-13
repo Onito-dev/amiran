@@ -21,6 +21,11 @@ export function getServicePath(service: Service): string {
 }
 
 export function findServiceBySlug(services: Service[], slug: string): Service | undefined {
+  slug = decodeServiceSlug(slug);
   return services.find(service => getServiceSlug(service) === slug || service.id === slug)
     || services.find(service => slug.includes('--') && service.id === slug.slice(slug.lastIndexOf('--') + 2));
+}
+
+export function decodeServiceSlug(slug: string): string {
+  try { return decodeURIComponent(slug); } catch { return slug; }
 }

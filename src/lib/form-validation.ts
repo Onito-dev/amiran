@@ -6,6 +6,7 @@ export function fieldRules(field: DynamicFormField): DynamicFormField {
     field.minLength === undefined && field.maxLength === undefined && field.digitsOnly === undefined;
   return {
     ...field,
+    type: /^(plate_number|plateNumber|vehiclePlate)$/i.test(field.name) ? 'iran-plate' : field.type,
     minLength: field.minLength ?? (nationalId ? 10 : undefined),
     maxLength: field.maxLength ?? (nationalId ? 10 : undefined),
     digitsOnly: field.digitsOnly ?? nationalId,
@@ -23,7 +24,7 @@ export function validateFormSchema(schema: unknown): string | null {
     if (!field || typeof field.name !== 'string' || !field.name.trim() ||
         field.name.startsWith('__') || names.has(field.name) ||
         typeof field.label !== 'string' || !field.label.trim() ||
-        !['text', 'number', 'textarea', 'select'].includes(field.type) || typeof field.required !== 'boolean') {
+        !['text', 'number', 'textarea', 'select', 'iran-plate'].includes(field.type) || typeof field.required !== 'boolean') {
       return 'شناسه و عنوان فیلدها باید معتبر و شناسه‌ها یکتا باشند.';
     }
     names.add(field.name);
@@ -53,10 +54,14 @@ export function validateFormData(schema: DynamicFormField[], data: unknown) {
       continue;
     }
     const text = (raw as string | undefined) ?? '';
-    const value = field.digitsOnly || field.type === 'number' ? normalizeDigits(text) : text;
+    const value = field.digitsOnly || field.type === 'number' || field.type === 'iran-plate' ? normalizeDigits(text) : text;
     values[field.name] = value;
     if (!value.trim()) {
       if (field.required) errors[field.name] = `لطفاً «${field.label}» را وارد کنید.`;
+      continue;
+    }
+    if (field.type === 'iran-plate') {
+      if (!/^\d{2}-(?:[بجدرسصطعقلمنوهیتپثزژشفکگ]|الف|معلولین)-\d{3}-\d{2}$/.test(value)) errors[field.name] = 'پلاک را کامل وارد کنید: دو رقم، حرف، سه رقم و کد دو رقمی ایران.';
       continue;
     }
     const length = Array.from(value).length;

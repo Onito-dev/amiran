@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 
 import Navbar from './components/Navbar.js';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { findServiceBySlug, getServicePath } from './utils/serviceRoutes';
+import { findServiceBySlug, getServicePath, decodeServiceSlug } from './utils/serviceRoutes';
 import LandingPage from './components/LandingPage';
 import ServiceCatalogPage from './components/ServiceCatalogPage.js';
 import ServiceDetail from './components/ServiceDetail.js';
@@ -39,7 +39,7 @@ export default function App({ staffPortal = false, initialService }: { staffPort
   const activeView = pathname === '/services' ? 'catalog'
     : pathname.startsWith('/services/') ? (pathname.endsWith('/request') ? 'request-wizard' : 'service-detail')
     : pathname === '/dashboard' ? 'dashboard' : pathname === '/tracking' ? 'tracking' : 'home';
-  const slug = decodeURIComponent(pathname.split('/')[2] || '');
+  const slug = decodeServiceSlug(pathname.split('/')[2] || '');
   const selectedService = findServiceBySlug(services, slug) || initialService || null;
   const searchTerm = searchParams?.get('q') || '';
 

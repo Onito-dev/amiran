@@ -91,6 +91,13 @@ export async function ensureTablesExist() {
   await db.execute(sql`
     ALTER TABLE users ADD COLUMN IF NOT EXISTS postal_code TEXT;
   `);
+  await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS gender TEXT;`);
+  await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;`);
+  await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS occupation TEXT;`);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS finance_categories (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL CHECK (kind IN ('income', 'expense')));
+    CREATE TABLE IF NOT EXISTS wallet_classifications (transaction_id TEXT PRIMARY KEY, category_id TEXT NOT NULL REFERENCES finance_categories(id));
+  `);
 
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS services (

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { Upload, FileText, CheckCircle, AlertCircle, X, Image as ImageIcon, Archive } from 'lucide-react';
 import { getToken } from '../utils/api.js';
 
@@ -15,6 +15,9 @@ interface FileUploaderProps {
   onFileUploaded: (file: UploadedFileInfo) => void;
   onUploadStart?: () => void;
   onUploadEnd?: (success: boolean) => void;
+  onFileRemoved?: () => void;
+  initialFile?: UploadedFileInfo;
+  validationError?: string;
   allowedTypes?: string[]; // e.g. ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'zip']
   key?: React.Key;
 }
@@ -27,13 +30,16 @@ export default function FileUploader({
   onFileUploaded,
   onUploadStart,
   onUploadEnd,
+  onFileRemoved,
+  initialFile,
+  validationError,
   allowedTypes = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'zip']
 }: FileUploaderProps) {
   const [dragActive, setDragActive] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const [fileDetails, setFileDetails] = useState<{ name: string; size: string; type: string } | null>(null);
+  const inputId = useId();
+  const [uploadProgress, setUploadProgress] = useState<number | null>(initialFile ? 100 : null);
+  const [fileDetails, setFileDetails] = useState<{ name: string; size: string; type: string } | null>(initialFile ? { name: initialFile.name, size: initialFile.size, type: initialFile.fileType } : null);
   const [error, setError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingFileRef = useRef<File | null>(null);
   const activeRequestRef = useRef<XMLHttpRequest | null>(null);
 
@@ -83,6 +89,7 @@ export default function FileUploader({
     // Real upload via XHR so we get native progress events
     const formData = new FormData();
     formData.append('file', file);
+    formData.append('documentName', requiredDocName);
 
     const xhr = new XMLHttpRequest();
     activeRequestRef.current = xhr;
@@ -158,10 +165,6 @@ export default function FileUploader({
     if (file) uploadFile(file);
   };
 
-  const triggerFileInput = () => {
-    fileInputRef.current?.click();
-  };
-
   const removeFile = (e: React.MouseEvent) => {
     e.stopPropagation();
     const request = activeRequestRef.current;
@@ -171,6 +174,7 @@ export default function FileUploader({
     setFileDetails(null);
     setUploadProgress(null);
     setError(null);
+    onFileRemoved?.();
     if (request) onUploadEnd?.(false);
   };
 
@@ -201,16 +205,19 @@ export default function FileUploader({
         onDragOver={handleDrag}
         onDragLeave={handleDrag}
         onDrop={handleDrop}
-        onClick={fileDetails ? undefined : triggerFileInput}
-        className={`min-w-0 border-2 border-dashed rounded-xl p-3 sm:p-6 transition-all duration-200 text-center cursor-pointer flex flex-col items-center justify-center min-h-[140px]
+        className={`relative min-w-0 border-2 border-dashed rounded-xl p-3 sm:p-6 transition-all duration-200 text-center cursor-pointer flex flex-col items-center justify-center min-h-[140px] focus-within:ring-2 focus-within:ring-purple-700
           ${dragActive ? 'border-[#9c27b0] bg-purple-50/50' : 'border-gray-200 bg-white hover:border-purple-300 hover:bg-gray-50/50'}
           ${fileDetails ? 'cursor-default border-solid border-gray-100 bg-gray-50/40' : ''}
         `}
       >
         <input
-          ref={fileInputRef}
+          id={inputId}
           type="file"
-          className="hidden"
+          aria-label={`انتخاب فایل برای ${requiredDocName}`}
+          aria-invalid={!!validationError || !!error}
+          aria-describedby={validationError || error ? `${inputId}-error` : undefined}
+          disabled={!!fileDetails}
+          className={fileDetails ? 'hidden' : 'absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0'}
           onChange={handleChange}
           onClick={(e) => e.stopPropagation()}
           accept={allowedTypes.map(t => `.${t}`).join(',')}
@@ -222,7 +229,7 @@ export default function FileUploader({
               <Upload className="w-5 h-5 text-[#9c27b0]" />
             </div>
             <p className="text-sm font-medium text-gray-700">
-              فایل خود را رها کنید یا <button type="button" onClick={e => { e.stopPropagation(); triggerFileInput(); }} className="min-h-11 px-2 text-[#9c27b0] hover:underline font-bold focus-visible:outline-purple-700" aria-label={`انتخاب فایل برای ${label}`}>انتخاب کنید</button>
+              فایل خود را رها کنید یا <span className="text-[#9c27b0] font-bold">انتخاب کنید</span>
             </p>
             <p className="text-xs text-gray-400 mt-1">
               فرمت‌های مجاز: {allowedTypes.join(', ')} (حداکثر حجم ۱۵ مگابایت)
@@ -261,10 +268,10 @@ export default function FileUploader({
         )}
       </div>
 
-      {error && (
-        <p role="alert" className="text-xs text-red-500 flex items-center gap-1.5 mt-1">
+      {(error || validationError) && (
+        <p id={`${inputId}-error`} role="alert" className="text-xs text-red-500 flex items-center gap-1.5 mt-1">
           <AlertCircle className="w-3.5 h-3.5" />
-          {error}
+          {error || validationError}
         </p>
       )}
       {error && pendingFileRef.current && (

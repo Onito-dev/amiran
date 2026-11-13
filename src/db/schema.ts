@@ -50,6 +50,9 @@ export const users = pgTable('users', {
   nationalId: text('national_id'), // filled by the user later from the profile tab
   address: text('address'),
   postalCode: text('postal_code'),
+  gender: text('gender'),
+  birthDate: text('birth_date'),
+  occupation: text('occupation'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -145,4 +148,14 @@ export const caseFiles = pgTable('case_files', {
   byteSize: integer('byte_size').notNull(),
   data: bytea('data').notNull(), // raw file bytes
   createdAt: timestamp('created_at').defaultNow(),
+});
+
+export const financeCategories = pgTable('finance_categories', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().unique(),
+  kind: text('kind').notNull(),
+});
+export const walletClassifications = pgTable('wallet_classifications', {
+  transactionId: text('transaction_id').primaryKey(),
+  categoryId: text('category_id').notNull().references(() => financeCategories.id),
 });

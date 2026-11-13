@@ -1,4 +1,5 @@
 import { getRequestStatusLabel } from '../utils/requestStatus';
+import { documentTitle, readableFileName, visibleRequestFields } from '../lib/document-display';
 import React, { useState, useEffect, useMemo } from 'react';
 import { ServiceRequest, Service, Message, UploadedFile, User } from '../types.js';
 import ChatBox from './ChatBox.js';
@@ -454,11 +455,10 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                   <span>اطلاعات تکمیلی ثبت شده توسط متقاضی</span>
                 </h3>
                 <div className="border border-slate-100 rounded-2xl overflow-hidden text-xs">
-                  {Object.entries(selectedReq.formData)
-                    .filter(([k]) => !k.startsWith('_'))
-                    .map(([key, value]) => (
+                  {visibleRequestFields(selectedReq.formData, services.find(service => service.id === selectedReq.serviceId))
+                    .map(({ key, label, value }) => (
                       <div key={key} className="grid grid-cols-12 border-b border-slate-100 last:border-b-0">
-                        <div className="col-span-4 bg-slate-50/70 p-3 font-bold text-slate-500 border-l border-slate-100">{key}</div>
+                        <div className="col-span-4 bg-slate-50/70 p-3 font-bold text-slate-500 border-l border-slate-100">{label}</div>
                         <div className="col-span-8 p-3 text-slate-800 font-semibold" dir="auto">{value}</div>
                       </div>
                     ))}
@@ -475,7 +475,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                 </div>
 
                 <div className="space-y-4">
-                  {selectedReq.documents.map((doc) => {
+                  {selectedReq.documents.map((doc, index) => {
                     const currentStatus = feedbackList[doc.id]?.status || doc.status;
                     return (
                       <div key={doc.id} className="p-4 bg-slate-50/70 border border-slate-200 rounded-2xl space-y-3">
@@ -485,7 +485,8 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                               <FileText className="w-4 h-4" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <span className="font-bold text-slate-800 block truncate" dir="auto" title={doc.name}>{doc.name}</span>
+                              <span className="font-bold text-slate-800 block break-words" dir="auto">{documentTitle(doc, index)}</span>
+                              <span className="block truncate text-slate-500" dir="auto" title={readableFileName(doc.name)}>{readableFileName(doc.name)}</span>
                               <span className="text-[10px] text-slate-400 font-mono">حجم: {doc.size}</span>
                             </div>
                           </div>

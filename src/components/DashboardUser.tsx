@@ -1,6 +1,9 @@
 import Link from 'next/link';
 import { getRequestStatusLabel } from '../utils/requestStatus';
-import React, { useState, useEffect } from 'react';
+import { normalizeDigits } from '../lib/form-validation';
+import { validateIdentity } from '../lib/identity-validation';
+import { documentTitle, readableFileName, visibleRequestFields } from '../lib/document-display';
+import React, { useState, useEffect, useRef } from 'react';
 import { ServiceRequest, Service, Message, UploadedFile, User } from '../types.js';
 import { apiFetch } from '../utils/api.js';
 import ChatBox from './ChatBox.js';
@@ -66,12 +69,15 @@ export default function DashboardUser({
     nationalId: currentUser.nationalId || '',
     mobile: currentUser.phoneNumber || '',
     postalCode: currentUser.postalCode || '',
+    gender: currentUser.gender || '',
+    birthDate: currentUser.birthDate || '',
+    occupation: currentUser.occupation || '',
     address: currentUser.address || ''
   });
 
   // Identity data counts as complete only when the user has actually filled it
   const isIdentityComplete = Boolean(
-    profileData.nationalId.trim() && profileData.postalCode.trim() && profileData.address.trim()
+    currentUser.firstName.trim() && currentUser.lastName.trim() && /^\d{10}$/.test(normalizeDigits(currentUser.nationalId || ''))
   );
 
   // Phone verification (OTP login) and the wallet are always ready for a fresh
@@ -80,6 +86,24 @@ export default function DashboardUser({
   const [isProfileSaved, setIsProfileSaved] = useState(false);
   const [isProfileSaving, setIsProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState('');
+  const profileErrorRef = useRef<HTMLDivElement>(null);
+  const [profileFieldErrors, setProfileFieldErrors] = useState<Partial<Record<keyof typeof profileData, string>>>({});
+  useEffect(() => {
+    if (profileError) profileErrorRef.current?.focus();
+  }, [profileError]);
+
+  const validateProfile = () => {
+    const errors: typeof profileFieldErrors = validateIdentity(profileData);
+    if (!/^09\d{9}$/.test(normalizeDigits(profileData.mobile.trim()))) errors.mobile = 'شماره همراه باید ۱۱ رقم باشد و با ۰۹ شروع شود.';
+    return errors;
+  };
+  const profileFieldProps = (field: keyof typeof profileData) => ({
+    'aria-invalid': Boolean(profileFieldErrors[field]),
+    'aria-describedby': profileFieldErrors[field] ? `profile-${field}-error` : undefined,
+  });
+  const profileFieldError = (field: keyof typeof profileData) => profileFieldErrors[field]
+    ? <p id={`profile-${field}-error`} className="text-xs text-rose-700">{profileFieldErrors[field]}</p>
+    : null;
 
   // Rating and Review State
   const [ratingStars, setRatingStars] = useState<number>(5);
@@ -159,6 +183,9 @@ export default function DashboardUser({
       nationalId: currentUser.nationalId || '',
       mobile: currentUser.phoneNumber || '',
       postalCode: currentUser.postalCode || '',
+      gender: currentUser.gender || '',
+      birthDate: currentUser.birthDate || '',
+      occupation: currentUser.occupation || '',
       address: currentUser.address || ''
     });
   }, [
@@ -168,6 +195,9 @@ export default function DashboardUser({
     currentUser.phoneNumber,
     currentUser.nationalId,
     currentUser.postalCode,
+    currentUser.gender,
+    currentUser.birthDate,
+    currentUser.occupation,
     currentUser.address
   ]);
 
@@ -206,20 +236,30 @@ export default function DashboardUser({
   // Handle Profile Update Persistence
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsProfileSaving(true);
     setIsProfileSaved(false);
+    const errors = validateProfile();
+    setProfileFieldErrors(errors);
+    if (Object.keys(errors).length) {
+      setProfileError('لطفاً خطاهای مشخص‌شده را اصلاح کنید.');
+      requestAnimationFrame(() => profileErrorRef.current?.focus());
+      return;
+    }
+    setIsProfileSaving(true);
     setProfileError('');
     try {
       const res = await apiFetch(`/api/v1/users/${currentUser.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          firstName: profileData.firstName,
-          lastName: profileData.lastName,
-          phoneNumber: profileData.mobile,
-          nationalId: profileData.nationalId,
-          postalCode: profileData.postalCode,
-          address: profileData.address,
+          firstName: profileData.firstName.trim(),
+          lastName: profileData.lastName.trim(),
+          phoneNumber: normalizeDigits(profileData.mobile.trim()),
+          nationalId: normalizeDigits(profileData.nationalId.trim()),
+          postalCode: normalizeDigits(profileData.postalCode.trim()),
+          gender: profileData.gender,
+          birthDate: normalizeDigits(profileData.birthDate.trim()),
+          occupation: profileData.occupation.trim(),
+          address: profileData.address.trim(),
         })
       });
       const data = await res.json();
@@ -238,6 +278,7 @@ export default function DashboardUser({
         setTimeout(() => setIsProfileSaved(false), 3500);
       } else {
         setProfileError(data.error || "خطا در ذخیره مشخصات");
+        if (data.fieldErrors) setProfileFieldErrors(data.fieldErrors);
       }
     } catch (err) {
       setProfileError("خطا در برقراری ارتباط با سرور؛ دوباره تلاش کنید.");
@@ -269,7 +310,7 @@ export default function DashboardUser({
       req.documents.forEach(doc => {
         list.push({
           id: doc.id,
-          name: doc.name,
+          name: doc.docName ? `${doc.docName} — ${readableFileName(doc.name)}` : readableFileName(doc.name),
           url: doc.url,
           requestId: req.id,
           size: doc.size,
@@ -511,10 +552,10 @@ export default function DashboardUser({
                       <span>مشخصات ثبت شده در فرم درخواست</span>
                     </h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm bg-slate-50/70 p-4 rounded-2xl border border-slate-200/60 font-semibold">
-                      {Object.entries(selectedReq.formData).map(([key, value]) => (
-                        <div key={key} className="flex justify-between p-2 border-b border-slate-200/60 last:border-b-0">
-                          <span className="text-slate-500">{key}:</span>
-                          <span className="font-bold text-slate-900" dir="ltr">{value}</span>
+                      {visibleRequestFields(selectedReq.formData, services.find(service => service.id === selectedReq.serviceId)).map(({ key, label, value }) => (
+                        <div key={key} className="min-w-0 flex flex-wrap justify-between gap-2 p-2 border-b border-slate-200/60 last:border-b-0">
+                          <span className="text-slate-500">{label}:</span>
+                          <span className="min-w-0 break-words font-bold text-slate-900" dir="auto">{value}</span>
                         </div>
                       ))}
                     </div>
@@ -525,28 +566,33 @@ export default function DashboardUser({
                     <h3 className="text-sm font-black text-slate-900">وضعیت و اصالت مدارک بارگذاری شده</h3>
                     {selectedReq.documents.length === 0 && <p className="text-sm text-slate-600">هنوز مدرکی برای این پرونده ثبت نشده است.</p>}
                     <div className="space-y-3">
-                      {selectedReq.documents.map((doc) => (
-                        <div key={doc.id} className="min-w-0 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 p-4 bg-slate-50/70 border border-slate-200/80 rounded-2xl text-xs sm:text-sm">
+                      {selectedReq.documents.map((doc, index) => (
+                        <div key={doc.id} className="min-w-0 flex flex-col gap-3 p-4 bg-slate-50/70 border border-slate-200/80 rounded-2xl text-xs sm:text-sm">
                           <div className="min-w-0 flex-1 flex items-center gap-3">
                             <FileText className="w-5 h-5 text-slate-400 shrink-0" />
                             <div className="min-w-0 flex-1">
-                              <p className="font-black text-slate-900 truncate" dir="auto" title={doc.name}>{doc.name}</p>
+                              <p className="font-black text-slate-900 break-words" dir="auto">{documentTitle(doc, index, services.find(service => service.id === selectedReq.serviceId))}</p>
+                              <p className="truncate text-xs text-slate-500" dir="auto" title={readableFileName(doc.name)}>{readableFileName(doc.name)}</p>
                               <p className="text-xs text-slate-500 font-mono mt-0.5">{doc.size}</p>
                             </div>
                           </div>
 
                           <div className="flex items-center gap-3">
                             {doc.status === 'approved' ? (
-                              <span className="text-xs font-black bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-md border border-emerald-200">تایید شده</span>
+                              <span className="inline-flex whitespace-nowrap text-xs font-black bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-md border border-emerald-200">تایید شده</span>
                             ) : doc.status === 'rejected' ? (
                               <div className="text-right space-y-0.5">
-                                <span className="text-xs font-black bg-rose-50 text-rose-700 px-2.5 py-1 rounded-md border border-rose-200">نیاز به اصلاح</span>
+                                <span className="inline-flex whitespace-nowrap text-xs font-black bg-rose-50 text-rose-700 px-2.5 py-1 rounded-md border border-rose-200">نیاز به اصلاح</span>
                                 {doc.feedback && <p className="text-xs text-rose-600 font-bold">{doc.feedback}</p>}
                               </div>
                             ) : (
-                              <span className="text-xs font-black bg-amber-50 text-amber-700 px-2.5 py-1 rounded-md border border-amber-200">در حال ارزیابی</span>
+                              <span className="inline-flex whitespace-nowrap text-xs font-black bg-amber-50 text-amber-700 px-2.5 py-1 rounded-md border border-amber-200">در حال ارزیابی</span>
                             )}
                           </div>
+                          {doc.status === 'rejected' && doc.uploadedBy === selectedReq.customerId && !doc.id.startsWith('doc-res-') && doc.url !== selectedReq.finalDocument?.url && <RequestDocuments request={selectedReq} replaceDocument={doc} title={documentTitle(doc, index, services.find(service => service.id === selectedReq.serviceId))} onSaved={updates => {
+                            setSelectedReq(current => current?.id === selectedReq.id ? { ...current, ...updates } : current);
+                            onRefreshRequests();
+                          }} />}
                         </div>
                       ))}
                     </div>
@@ -1033,7 +1079,7 @@ export default function DashboardUser({
                           {isIdentityComplete
                             ? <CheckCircle className="w-4 h-4 text-emerald-500" />
                             : <AlertCircle className="w-4 h-4 text-amber-500" />}
-                          <span>تکمیل اطلاعات هویتی (کد ملی، کد پستی و نشانی)</span>
+                          <span>تکمیل اطلاعات هویتی</span>
                         </div>
                         <div className="flex items-center gap-2.5 text-emerald-700">
                           <CheckCircle className="w-4 h-4 text-emerald-500" />
@@ -1428,7 +1474,7 @@ export default function DashboardUser({
                                   </span>
                                 </td>
                                 <td className="p-3.5">
-                                  <span className="px-2.5 py-1 rounded-md text-xs font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  <span className="inline-flex whitespace-nowrap px-2.5 py-1 rounded-md text-xs font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
                                     {tx.status}
                                   </span>
                                 </td>
@@ -1463,7 +1509,7 @@ export default function DashboardUser({
                   {/* Documents table */}
                   <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
                     <div className="overflow-x-auto">
-                      <table className="w-full text-right text-xs sm:text-sm">
+                      <table className="vault-table w-full text-right text-xs sm:text-sm">
                         <thead className="bg-slate-50 text-slate-500 font-black border-b border-slate-200">
                           <tr>
                             <th className="p-4">عنوان فایل</th>
@@ -1493,11 +1539,11 @@ export default function DashboardUser({
                               <td className="p-4 text-slate-500 text-xs">{f.uploadedAt}</td>
                               <td className="p-4">
                                 {f.status === 'approved' ? (
-                                  <span className="text-xs font-black bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-md border border-emerald-200">تایید شده</span>
+                                  <span className="inline-flex whitespace-nowrap text-xs font-black bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-md border border-emerald-200">تایید شده</span>
                                 ) : f.status === 'rejected' ? (
-                                  <span className="text-xs font-black text-rose-700">نیاز به اصلاح</span>
+                                  <span className="inline-flex whitespace-nowrap text-xs font-black text-rose-700">نیاز به اصلاح</span>
                                 ) : (
-                                  <span className="text-xs font-black bg-amber-50 text-amber-700 px-2.5 py-1 rounded-md border border-amber-200">در حال ارزیابی</span>
+                                  <span className="inline-flex whitespace-nowrap text-xs font-black bg-amber-50 text-amber-700 px-2.5 py-1 rounded-md border border-amber-200">در حال ارزیابی</span>
                                 )}
                               </td>
                               <td className="p-4">
@@ -1527,8 +1573,15 @@ export default function DashboardUser({
                     <p className="text-xs sm:text-sm text-slate-500 mt-0.5">اطلاعات شخصی خود را ویرایش و ذخیره کنید تا هنگام ثبت خدمت خودکار وارد شوند. در فرم هر درخواست می‌توانید اطلاعات دیگری استفاده کنید.</p>
                   </div>
 
-                  <form onSubmit={handleProfileSubmit} className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs space-y-6">
-                    {profileError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{profileError}</p>}
+                  <form noValidate onSubmit={handleProfileSubmit} onBlur={event => {
+                    if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement)) return;
+                    const field = event.target.name as keyof typeof profileData;
+                    if (field in profileData) setProfileFieldErrors(previous => ({ ...previous, [field]: validateProfile()[field] }));
+                  }} className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs space-y-6">
+                    {profileError && <div ref={profileErrorRef} tabIndex={-1} role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+                      <p>{profileError}</p>
+                      <ul>{Object.entries(profileFieldErrors).filter(([, message]) => message).map(([field, message]) => <li key={field}><a className="underline" href={`#profile-${field}`}>{message}</a></li>)}</ul>
+                    </div>}
                     {isProfileSaved && (
                       <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-2 animate-fade-in">
                         <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
@@ -1539,16 +1592,17 @@ export default function DashboardUser({
                     {!isIdentityComplete && (
                       <div className="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-start sm:items-center gap-2">
                         <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
-                        <span>اطلاعات هویتی شما هنوز تکمیل نشده است؛ لطفاً کد ملی، کد پستی و نشانی دقیق محل سکونت را وارد و ذخیره کنید.</span>
+                        <span>لطفاً نام، نام خانوادگی و کد ملی را وارد و ذخیره کنید. سایر اطلاعات اختیاری هستند.</span>
                       </div>
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                       <div className="space-y-2 text-right">
-                        <label htmlFor="profile-firstName" className="text-xs font-black text-slate-700">نام کوچک (مطابق شناسنامه):</label>
+                        <label htmlFor="profile-firstName" className="text-xs font-black text-slate-700">نام (مطابق شناسنامه) *</label>
                         <input
                           type="text"
                           id="profile-firstName"
+                          {...profileFieldProps('firstName')}
                           name="firstName"
                           autoComplete="given-name"
                           required
@@ -1556,13 +1610,15 @@ export default function DashboardUser({
                           onChange={(e) => setProfileData(prev => ({ ...prev, firstName: e.target.value }))}
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900"
                         />
+                        {profileFieldError('firstName')}
                       </div>
 
                       <div className="space-y-2 text-right">
-                        <label htmlFor="profile-lastName" className="text-xs font-black text-slate-700">نام خانوادگی (مطابق شناسنامه):</label>
+                        <label htmlFor="profile-lastName" className="text-xs font-black text-slate-700">نام خانوادگی (مطابق شناسنامه) *</label>
                         <input
                           type="text"
                           id="profile-lastName"
+                          {...profileFieldProps('lastName')}
                           name="lastName"
                           autoComplete="family-name"
                           required
@@ -1570,13 +1626,16 @@ export default function DashboardUser({
                           onChange={(e) => setProfileData(prev => ({ ...prev, lastName: e.target.value }))}
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900"
                         />
+                        {profileFieldError('lastName')}
                       </div>
 
                       <div className="space-y-2 text-right">
-                        <label htmlFor="profile-nationalId" className="text-xs font-black text-slate-700">شماره ملی ده رقمی:</label>
+                        <label htmlFor="profile-nationalId" className="text-xs font-black text-slate-700">کد ملی ده رقمی *</label>
                         <input
                           type="text"
                           id="profile-nationalId"
+                          required
+                          {...profileFieldProps('nationalId')}
                           name="nationalId"
                           inputMode="numeric"
                           pattern="[0-9۰-۹٠-٩]{10}"
@@ -1587,6 +1646,7 @@ export default function DashboardUser({
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 font-mono text-left"
                           dir="ltr"
                         />
+                        {profileFieldError('nationalId')}
                       </div>
 
                       <div className="space-y-2 text-right">
@@ -1594,6 +1654,7 @@ export default function DashboardUser({
                         <input
                           type="text"
                           id="profile-mobile"
+                          {...profileFieldProps('mobile')}
                           name="mobile"
                           autoComplete="tel"
                           value={profileData.mobile}
@@ -1601,6 +1662,7 @@ export default function DashboardUser({
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 font-mono text-left"
                           dir="ltr"
                         />
+                        {profileFieldError('mobile')}
                       </div>
 
                       <div className="space-y-2 text-right sm:col-span-2">
@@ -1608,6 +1670,7 @@ export default function DashboardUser({
                         <input
                           type="text"
                           id="profile-postalCode"
+                          {...profileFieldProps('postalCode')}
                           name="postalCode"
                           autoComplete="postal-code"
                           inputMode="numeric"
@@ -1618,6 +1681,7 @@ export default function DashboardUser({
                           placeholder="کد پستی ۱۰ رقمی محل سکونت"
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 font-mono"
                         />
+                        {profileFieldError('postalCode')}
                       </div>
 
                       <div className="space-y-2 text-right sm:col-span-2">
@@ -1625,6 +1689,7 @@ export default function DashboardUser({
                         <textarea
                           rows={3}
                           id="profile-address"
+                          {...profileFieldProps('address')}
                           name="address"
                           autoComplete="street-address"
                           value={profileData.address}
@@ -1632,6 +1697,23 @@ export default function DashboardUser({
                           placeholder="نشانی کامل محل سکونت (شهر، خیابان، پلاک و واحد)"
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm font-bold outline-none focus:border-[#9c27b0] text-slate-900 leading-relaxed"
                         />
+                        {profileFieldError('address')}
+                      </div>
+                      <div className="space-y-2 text-right">
+                        <label htmlFor="profile-gender" className="text-xs font-black text-slate-700">جنسیت (اختیاری)</label>
+                        <select id="profile-gender" name="gender" {...profileFieldProps('gender')} value={profileData.gender} onChange={e => setProfileData(previous => ({ ...previous, gender: e.target.value }))} className="w-full min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-4">
+                          <option value="">انتخاب کنید</option><option value="female">زن</option><option value="male">مرد</option><option value="other">سایر</option>
+                        </select>{profileFieldError('gender')}
+                      </div>
+                      <div className="space-y-2 text-right">
+                        <label htmlFor="profile-birthDate" className="text-xs font-black text-slate-700">تاریخ تولد شمسی (اختیاری)</label>
+                        <input id="profile-birthDate" name="birthDate" {...profileFieldProps('birthDate')} dir="ltr" placeholder="۱۳۷۰/۰۱/۰۱" maxLength={10} value={profileData.birthDate} onChange={e => setProfileData(previous => ({ ...previous, birthDate: normalizeDigits(e.target.value) }))} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" />
+                        {profileFieldError('birthDate')}
+                      </div>
+                      <div className="space-y-2 text-right sm:col-span-2">
+                        <label htmlFor="profile-occupation" className="text-xs font-black text-slate-700">حرفه (اختیاری)</label>
+                        <input id="profile-occupation" name="occupation" {...profileFieldProps('occupation')} value={profileData.occupation} onChange={e => setProfileData(previous => ({ ...previous, occupation: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" />
+                        {profileFieldError('occupation')}
                       </div>
                     </div>
 

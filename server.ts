@@ -1,5 +1,8 @@
 import "dotenv/config";
 import { validateFormSchema, validateFormData } from './src/lib/form-validation';
+import { readableFileName } from './src/lib/document-display';
+import { validateIdentity, type IdentityValues } from './src/lib/identity-validation';
+import { normalizeDigits } from './src/lib/form-validation';
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -21,6 +24,7 @@ import { initDatabaseIfNeeded } from "./src/db/init";
 import { registerPromotionRoutes, rewardReferral, quoteDiscount } from './src/promotions-api';
 import { discountUses } from './src/db/schema';
 import { settleWalletRequest } from './src/wallet-payment';
+import { registerWalletCategoryRoutes } from './src/wallet-categories-api';
 
 // Initialize Gemini API Client lazily
 let ai: GoogleGenAI | null = null;
@@ -202,6 +206,7 @@ function requireRole(...allowedRoles: string[]) {
 }
 
 registerPromotionRoutes(app, authenticate, requireRole('admin'), rateLimiter(30));
+registerWalletCategoryRoutes(app, authenticate, requireRole('admin'));
 
 // ----------------------------------------------------
 // REAL FILE UPLOADS (stored as bytea in the case_files table)
@@ -212,7 +217,7 @@ const ALLOWED_UPLOAD_MIME_PREFIXES = ["image/", "application/pdf", "application/
 const UUID_OCTETS = 16;
 
 function sanitizeFileName(name: string): string {
-  const base = path.basename(String(name || "file"));
+  const base = path.basename(readableFileName(String(name || "file")));
   // Strip path tricks and control characters; keep unicode (Persian) letters
   return base.replace(/[\u0000-\u001f\u007f"'\\<>|:*?]/g, "_").slice(0, 180) || "file";
 }
@@ -311,7 +316,8 @@ app.get("/api/v1/files/:id", authenticate, async (req, res) => {
     }
     res.setHeader("Content-Type", file.mimeType);
     res.setHeader("Content-Length", String(file.byteSize));
-    res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(file.fileName)}"`);
+    const downloadName = sanitizeFileName(file.fileName);
+    res.setHeader("Content-Disposition", `attachment; filename="download.${downloadName.split('.').pop()?.replace(/[^a-z0-9]/gi, '') || 'bin'}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`);
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.send(file.data);
   } catch (err) {
@@ -876,6 +882,7 @@ app.post("/api/v1/auth/verify-otp", rateLimiter(25, 60000), async (req, res) => 
         nationalId: user.nationalId || "",
         address: user.address || "",
         postalCode: user.postalCode || "",
+        gender: user.gender || '', birthDate: user.birthDate || '', occupation: user.occupation || '',
       },
       token: {
         accessToken: sessionToken,
@@ -908,6 +915,7 @@ app.get("/api/v1/auth/me", authenticate, async (req, res) => {
       nationalId: u.nationalId || "",
       address: u.address || "",
       postalCode: u.postalCode || "",
+      gender: u.gender || '', birthDate: u.birthDate || '', occupation: u.occupation || '',
     },
   });
 });
@@ -1086,7 +1094,7 @@ app.get("/api/v1/requests", authenticate, async (req, res) => {
         status: r.status as any,
         currentStep: r.currentStep,
         formData: r.formData as Record<string, string>,
-        documents: r.documents as UploadedFile[],
+        documents: (r.documents as UploadedFile[]).map(doc => ({ ...doc, name: readableFileName(doc.name) })),
         timeline: r.timeline as TimelineEvent[],
         messages: r.messages as Message[],
         invoice: r.invoice as Invoice | undefined,
@@ -1171,7 +1179,7 @@ app.post("/api/v1/requests", authenticate, async (req, res) => {
       customerPhone: customer.phoneNumber,
       status: "pending",
       currentStep: 2, // Proceed to document upload
-      formData: { ...formData, ...validation.values },
+      formData: validation.values,
       documents: [],
       timeline: [
         {
@@ -1268,6 +1276,7 @@ app.post("/api/v1/requests/:id/documents", authenticate, async (req, res) => {
     const uploadedDocs = documents.map((doc: any) => ({
       id: "doc-" + Math.random().toString(36).substring(2, 11),
       name: doc.name,
+      docName: existingDocs.find(existing => existing.id === doc.replaceDocumentId)?.docName || (typeof doc.docName === 'string' ? sanitizeInput(doc.docName).slice(0, 200) : undefined),
       // The URL must reference a real stored file (pre-uploaded via /api/v1/uploads)
       url: doc.url,
       fileType: doc.fileType || "image/jpeg",
@@ -1276,7 +1285,10 @@ app.post("/api/v1/requests/:id/documents", authenticate, async (req, res) => {
       uploadedBy: targetReq.customerId,
     }));
 
-    const updatedDocuments = [...existingDocs.filter(doc => !replacementIds.includes(doc.id)), ...uploadedDocs];
+    const updatedDocuments = existingDocs.map(existing => {
+      const index = documents.findIndex((doc: any) => doc.replaceDocumentId === existing.id);
+      return index >= 0 ? uploadedDocs[index] : existing;
+    }).concat(uploadedDocs.filter((_: unknown, index: number) => !documents[index].replaceDocumentId));
     const nextStatus = targetReq.status === 'waiting_for_documents' && !updatedDocuments.some(doc => doc.status === 'rejected')
       ? ((targetReq.invoice as any)?.status === 'paid' ? 'under_review' : 'pending') : targetReq.status;
     const nextStep = targetReq.status === 'pending' ? Math.max(targetReq.currentStep, 3) : targetReq.currentStep;
@@ -2406,6 +2418,7 @@ app.get("/api/v1/users/:uid", authenticate, async (req, res) => {
         nationalId: user.nationalId || "",
         address: user.address || "",
         postalCode: user.postalCode || "",
+        gender: user.gender || '', birthDate: user.birthDate || '', occupation: user.occupation || '',
       }
     });
   } catch (err) {
@@ -2416,12 +2429,20 @@ app.get("/api/v1/users/:uid", authenticate, async (req, res) => {
 
 app.patch("/api/v1/users/:uid", authenticate, async (req, res) => {
   const { uid } = req.params;
-  const { firstName, lastName, email, phoneNumber, nationalId, address, postalCode } = req.body;
+  const { firstName, lastName, email, phoneNumber, nationalId, address, postalCode, gender, birthDate, occupation } = req.body;
   const me = (req as any).authUser;
   const isStaff = me.role === "admin" || me.role === "operator";
   if (uid !== me.uid && !isStaff) {
     return res.status(403).json({ error: "ویرایش پروفایل کاربر دیگر مجاز نیست." });
   }
+  const identity: Partial<IdentityValues> = {};
+  for (const key of ['firstName', 'lastName', 'nationalId', 'postalCode', 'gender', 'birthDate', 'occupation', 'address'] as const) {
+    if (req.body[key] === undefined) continue;
+    if (typeof req.body[key] !== 'string') return res.status(400).json({ error: 'اطلاعات هویتی معتبر نیست.', fieldErrors: { [key]: 'مقدار این فیلد باید متن باشد.' } });
+    identity[key] = req.body[key].trim();
+  }
+  const identityErrors = validateIdentity(identity, false);
+  if (Object.keys(identityErrors).length) return res.status(400).json({ error: 'لطفاً اطلاعات هویتی مشخص‌شده را اصلاح کنید.', fieldErrors: identityErrors });
 
   try {
     const userList = await db.select().from(users).where(eq(users.uid, uid));
@@ -2436,9 +2457,12 @@ app.patch("/api/v1/users/:uid", authenticate, async (req, res) => {
     if (phoneNumber) updateFields.phoneNumber = phoneNumber;
     // Identity details are optional and saved when the user fills them in
     // later from the profile tab; empty values are never fabricated.
-    if (nationalId !== undefined) updateFields.nationalId = sanitizeInput(String(nationalId)).slice(0, 20);
+    if (nationalId !== undefined) updateFields.nationalId = normalizeDigits(nationalId.trim());
     if (address !== undefined) updateFields.address = sanitizeInput(String(address)).slice(0, 500);
-    if (postalCode !== undefined) updateFields.postalCode = sanitizeInput(String(postalCode)).slice(0, 20);
+    if (postalCode !== undefined) updateFields.postalCode = normalizeDigits(postalCode.trim());
+    if (gender !== undefined) updateFields.gender = gender;
+    if (birthDate !== undefined) updateFields.birthDate = normalizeDigits(birthDate.trim());
+    if (occupation !== undefined) updateFields.occupation = sanitizeInput(occupation.trim());
 
     await db.update(users).set(updateFields).where(eq(users.uid, uid));
     const updated = await db.select().from(users).where(eq(users.uid, uid));
@@ -2458,6 +2482,7 @@ app.patch("/api/v1/users/:uid", authenticate, async (req, res) => {
         nationalId: u.nationalId || "",
         address: u.address || "",
         postalCode: u.postalCode || "",
+        gender: u.gender || '', birthDate: u.birthDate || '', occupation: u.occupation || '',
       }
     });
   } catch (err) {

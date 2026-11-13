@@ -52,7 +52,6 @@ export default function ServiceCatalogPage({
   }
   const setSelectedCategory = (value: string) => updateFilters({ category: value === 'همه' ? '' : value, page: '' });
   const setSearchTerm = (value: string) => { setSearchInput(value); updateFilters({ q: value, page: '' }, true); };
-  const setSortBy = (value: SortOption) => updateFilters({ sort: value === 'default' ? '' : value, page: '' });
   const setViewMode = (value: ViewMode) => updateFilters({ view: value === 'grid' ? '' : value });
 
   // Filter and sort services
@@ -112,9 +111,6 @@ export default function ServiceCatalogPage({
     <section className="catalog-toolbar app-panel" aria-label="جستجو و فیلتر خدمات">
       <div className="catalog-control-row">
         <div className="catalog-search-field"><label htmlFor="catalog-search">جستجوی خدمت</label><div className="search-input"><Search size={19} aria-hidden="true" /><input id="catalog-search" type="search" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} placeholder="نام خدمت، موضوع یا مدرک…" /></div></div>
-        <div className="catalog-sort-field"><label htmlFor="catalog-sort">مرتب‌سازی بر اساس</label><select id="catalog-sort" value={sortBy} onChange={event => setSortBy(event.target.value as SortOption)}>
-          <option value="default">پیش‌فرض</option><option value="price-asc">کمترین هزینه</option><option value="price-desc">بیشترین هزینه</option><option value="days-asc">سریع‌ترین زمان انجام</option><option value="days-desc">بیشترین زمان انجام</option><option value="alphabetical">عنوان خدمت</option>
-        </select></div>
         <div className="catalog-view-toggle" role="group" aria-label="شیوه نمایش خدمات"><button onClick={() => setViewMode('grid')} aria-label="نمای شبکه‌ای" aria-pressed={viewMode === 'grid'}><LayoutGrid size={19} /></button><button onClick={() => setViewMode('list')} aria-label="نمای فهرستی" aria-pressed={viewMode === 'list'}><List size={19} /></button></div>
       </div>
       <div className="category-tabs" aria-label="دسته‌بندی خدمات">{categoryList.map(category => <button key={category} onClick={() => setSelectedCategory(category)} aria-pressed={selectedCategory === category} className={selectedCategory === category ? 'active' : ''}>{category === 'همه' ? 'همه خدمات' : category}<span className="category-count">{formatNumber(services.filter(service => service.isActive !== false && (category === 'همه' || service.category === category)).length)}</span></button>)}</div>

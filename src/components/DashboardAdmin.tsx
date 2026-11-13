@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { fieldRules, validateFormSchema } from '../lib/form-validation.js';
 import AdminRequests from './AdminRequests';
 import PromotionsAdmin from './PromotionsAdmin';
+import WalletCategoriesAdmin from './WalletCategoriesAdmin';
 import { Service, ServiceRequest, DynamicFormField, User } from '../types.js';
 import { Plus, Trash, Edit2, TrendingUp, DollarSign, FileText, Settings, Users, ClipboardList, CheckSquare, Layers, HelpCircle, Save } from 'lucide-react';
 import { formatPrice, formatNumber } from '../utils/jalali.js';
@@ -22,7 +23,7 @@ interface DashboardAdminProps {
 }
 
 export default function DashboardAdmin({ services, requests, categories, currentUser, requestsLoading, requestsError, onRefreshRequests, onUpdateStatus, onSendMessage, onAddService, onEditService, onDeleteService }: DashboardAdminProps) {
-  const [activeMenu, setActiveMenu] = useState<'requests' | 'stats' | 'services' | 'categories' | 'promotions'>('requests');
+  const [activeMenu, setActiveMenu] = useState<'requests' | 'stats' | 'services' | 'categories' | 'promotions' | 'wallet'>('requests');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Service Creator state
@@ -163,6 +164,7 @@ export default function DashboardAdmin({ services, requests, categories, current
             {[
               { id: 'requests', label: 'درخواست‌ها و روند انجام', icon: <ClipboardList className="w-4 h-4" /> },
               { id: 'stats', label: "گزارش مالی و عملکرد", icon: <TrendingUp className="w-4 h-4" /> },
+              { id: 'wallet', label: 'کیف پول و دسته‌بندی مالی', icon: <DollarSign className="w-4 h-4" /> },
               { id: 'services', label: "مدیریت خدمات و فرم‌ها", icon: <Settings className="w-4 h-4" /> },
               { id: 'promotions', label: 'دعوت و کد تخفیف', icon: <Users className="w-4 h-4" /> }
             ].map((item) => (
@@ -187,6 +189,7 @@ export default function DashboardAdmin({ services, requests, categories, current
         {/* Content Panel */}
         <div className="lg:col-span-9 space-y-6">
           {activeMenu === 'promotions' && <PromotionsAdmin services={services} />}
+          {activeMenu === 'wallet' && <WalletCategoriesAdmin />}
 
           {/* Action feedback (replaces blocking browser alerts) */}
           {feedback && (
@@ -355,6 +358,7 @@ export default function DashboardAdmin({ services, requests, categories, current
                             <option value="number">ورودی عدد</option>
                             <option value="textarea">ورودی متن بزرگ</option>
                             <option value="select">لیست بازشو (Select)</option>
+                            <option value="iran-plate">پلاک خودرو ایران</option>
                           </select>
                         </div>
 
@@ -380,7 +384,7 @@ export default function DashboardAdmin({ services, requests, categories, current
                             <Trash className="w-3.5 h-3.5" />
                           </button>
                         </div>
-                        {field.type !== 'select' && (
+                        {field.type !== 'select' && fieldRules(field).type !== 'iran-plate' && (
                           <div className="col-span-full grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-slate-200 pt-3">
                             {(['minLength', 'maxLength'] as const).map(key => (
                               <label key={key} className="space-y-1 text-slate-600">
@@ -417,7 +421,7 @@ export default function DashboardAdmin({ services, requests, categories, current
             <AdminRequests requests={requests} services={services} currentUser={currentUser}
               loading={requestsLoading} error={requestsError} onRefresh={onRefreshRequests}
               onUpdateStatus={onUpdateStatus} onSendMessage={onSendMessage} />
-          ) : activeMenu === 'promotions' ? null : activeMenu === 'stats' ? (
+          ) : activeMenu === 'promotions' || activeMenu === 'wallet' ? null : activeMenu === 'stats' ? (
             /* Stats Analytics Panel */
             <div className="space-y-6 animate-fade-in">
               {/* Cards Grid */}
