@@ -131,6 +131,7 @@ export const paymentSessions = pgTable('payment_sessions', {
   userId: text('user_id').notNull(), // session owner who created the payment
   customerPhone: text('customer_phone'),
   callbackUrl: text('callback_url'),
+  paymentUrl: text('payment_url'), // gateway checkout page, reused while the attempt is open
   status: text('status').notNull().default('pending'), // 'pending' | 'verified' | 'failed'
   refId: text('ref_id'),
   cardPan: text('card_pan'),

@@ -179,6 +179,7 @@ export async function ensureTablesExist() {
       user_id TEXT NOT NULL,
       customer_phone TEXT,
       callback_url TEXT,
+      payment_url TEXT,
       status TEXT NOT NULL DEFAULT 'pending',
       ref_id TEXT,
       card_pan TEXT,
@@ -186,6 +187,8 @@ export async function ensureTablesExist() {
       expires_at TIMESTAMP NOT NULL
     );
   `);
+  // Tables created before PayPing lack this column.
+  await db.execute(sql`ALTER TABLE payment_sessions ADD COLUMN IF NOT EXISTS payment_url TEXT;`);
 
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS case_files (
