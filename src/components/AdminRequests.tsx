@@ -1,3 +1,4 @@
+import { DueControl, CustomerCases } from './DueControl';
 import React, { useState } from 'react';
 import { ArrowRight, RefreshCw, ClipboardList } from 'lucide-react';
 import { Service, ServiceRequest, User } from '../types';
@@ -38,6 +39,7 @@ export default function AdminRequests({ requests, services, currentUser, loading
   const [uploading, setUploading] = useState(false);
   const [approvals, setApprovals] = useState<Record<string, { status: 'approved' | 'rejected'; feedback?: string }>>({});
   const [busy, setBusy] = useState(false);
+  const [dueAt, setDueAt] = useState<string | null | undefined>(undefined);
   const [feedback, setFeedback] = useState<string | null>(null);
   const selected = requests.find(r => r.id === selectedId);
   const serviceTitle = (id: string) => services.find(s => s.id === id)?.title || 'خدمت بایگانی‌شده';
@@ -51,7 +53,7 @@ export default function AdminRequests({ requests, services, currentUser, loading
   ).slice().reverse();
 
   const open = (id: string | null) => {
-    setSelectedId(id); setNextStatus(''); setNote(''); setMessage(''); setResult(null); setApprovals({}); setFeedback(null);
+    setSelectedId(id); setNextStatus(''); setDueAt(undefined); setNote(''); setMessage(''); setResult(null); setApprovals({}); setFeedback(null);
   };
   const perform = async (action: () => Promise<void> | void, success: string) => {
     setBusy(true); setFeedback(null);
@@ -62,15 +64,16 @@ export default function AdminRequests({ requests, services, currentUser, loading
   const save = () => {
     if (!selected) return;
     void perform(async () => {
-      if (!nextStatus && !note.trim() && !result && !Object.keys(approvals).length) throw new Error('ابتدا تغییرات پرونده را مشخص کنید.');
+      if (!nextStatus && !note.trim() && !result && !Object.keys(approvals).length && dueAt === undefined) throw new Error('ابتدا تغییرات پرونده را مشخص کنید.');
       if (Object.values(approvals).some(a => a.status === 'rejected' && !a.feedback?.trim())) throw new Error('علت رد هر مدرک را وارد کنید.');
       await onUpdateStatus(selected.id, {
         ...(nextStatus ? { status: nextStatus } : {}),
         ...(note.trim() ? { messageText: note.trim() } : {}),
         ...(result ? { resultFile: result } : {}),
         ...(Object.keys(approvals).length ? { documentApprovals: approvals } : {}),
+        ...(dueAt !== undefined ? { dueAt } : {}),
       });
-      setNextStatus(''); setNote(''); setResult(null); setApprovals({});
+      setNextStatus(''); setDueAt(undefined); setNote(''); setResult(null); setApprovals({});
     }, 'تغییرات پرونده ثبت شد.');
   };
   const download = async (url: string, name: string) => {
@@ -111,6 +114,7 @@ export default function AdminRequests({ requests, services, currentUser, loading
         <p className="text-sm">صورتحساب: {selected.invoice ? `${formatPrice(selected.invoice.amount)} — ${selected.invoice.refunded ? 'بازگشت وجه' : selected.invoice.status === 'paid' ? 'پرداخت‌شده' : 'پرداخت‌نشده'}` : 'صادر نشده'}</p>
         {selected.paymentTrackingCode && <p className="text-sm">رهگیری پرداخت: <bdi>{selected.paymentTrackingCode}</bdi></p>}
       </div>
+      <CustomerCases request={selected} requests={requests} serviceTitle={serviceTitle} onOpen={r => open(r.id)} statusLabel={st => statuses[st]} />
       {!selected.operatorId && !['completed', 'rejected', 'cancelled'].includes(selected.status) && <div className="rounded-xl border border-purple-200 bg-purple-50 p-5 space-y-3">
         <h3 className="font-bold">این پرونده هنوز مسئول ندارد</h3>
         <p className="text-sm leading-7">با قبول مسئولیت، این پرونده به شما سپرده می‌شود و وضعیت آن به «در حال انجام» تغییر می‌کند. مشاهده پرونده یا ثبت تغییرات به‌تنهایی به معنی قبول مسئولیت نیست.</p>
@@ -149,6 +153,7 @@ export default function AdminRequests({ requests, services, currentUser, loading
       <fieldset disabled={busy || uploading} className="sleek-card p-5 space-y-4">
         <legend className="font-bold">ثبت اقدامات مدیر کل</legend>
         <label className="block text-sm">وضعیت جدید<select className={`${control} mt-2`} value={nextStatus} onChange={e => setNextStatus(e.target.value)}><option value="">حفظ وضعیت فعلی</option>{Object.entries(statuses).filter(([key]) => key !== 'cancelled').map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <DueControl request={selected} value={dueAt} onChange={setDueAt} />
         <label className="block text-sm">توضیحات برای متقاضی<textarea className={`${control} mt-2`} rows={3} value={note} onChange={e => setNote(e.target.value)} /></label>
         {nextStatus === 'rejected' && selected.invoice?.status === 'paid' && !selected.invoice.refunded && <p className="text-sm text-rose-800">با رد درخواست، مبلغ پرداختی به کیف پول متقاضی بازگردانده می‌شود.</p>}
         <div className="flex flex-wrap gap-3"><button className={`${button} bg-purple-700 text-white hover:bg-purple-800`} onClick={save}>{busy ? 'در حال ثبت…' : 'ثبت تغییرات پرونده'}</button>

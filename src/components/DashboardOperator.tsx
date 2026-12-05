@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { ServiceRequest, Service, Message, UploadedFile, User } from '../types.js';
 import ChatBox from './ChatBox.js';
 import FileUploader from './FileUploader';
+import { DueControl, CustomerCases } from './DueControl';
 import { 
   Eye, ArrowRight, ClipboardList, CheckCircle2, ShieldAlert, FolderOpen, 
   Send, Upload, FileText, Check, X, CheckSquare, MessageSquare, Search, 
@@ -21,6 +22,7 @@ interface DashboardOperatorProps {
     payload: { 
       status: string;
       operatorId?: string;
+      dueAt?: string | null;
       messageText?: string; 
       documentApprovals?: Record<string, { status: 'approved' | 'rejected'; feedback?: string }>; 
       resultFile?: { 
@@ -75,10 +77,16 @@ export default function DashboardOperator({ requests, services, currentUser, onU
   const [resultCertNumber, setResultCertNumber] = useState('');
   const [resultDocType, setResultDocType] = useState(FINAL_DOC_TYPES[0]);
   const [isApplying, setIsApplying] = useState(false);
+  const [dueAt, setDueAt] = useState<string | null | undefined>(undefined);
+  // The status list offers these; the current one is preselected so a save that
+  // only adds a message or reviews documents works on the first click.
+  const STATUS_CHOICES = ['pending', 'under_review', 'in_progress', 'waiting_for_documents', 'completed', 'rejected'];
+  const presetStatus = (s?: string) => (s && STATUS_CHOICES.includes(s) ? s : '');
 
   useEffect(() => {
     setResultFile(null);
-    setNextStatus('');
+    setNextStatus(presetStatus(selectedReq?.status));
+    setDueAt(undefined);
     setStatusError(false);
     setOperatorMsg('');
     setResultCertNumber('');
@@ -179,6 +187,7 @@ export default function DashboardOperator({ requests, services, currentUser, onU
     const resultPayload: Parameters<DashboardOperatorProps['onUpdateStatus']>[1] = { status: nextStatus };
     if (operatorMsg) resultPayload.messageText = operatorMsg;
     if (Object.keys(feedbackList).length > 0) resultPayload.documentApprovals = feedbackList;
+    if (dueAt !== undefined) resultPayload.dueAt = dueAt;
     
     // Responsibility is accepted explicitly using the ownership action.
 
@@ -193,8 +202,8 @@ export default function DashboardOperator({ requests, services, currentUser, onU
     try {
       await onUpdateStatus(selectedReq.id, resultPayload);
       
-      // Reset local fields
-      setNextStatus('');
+      // Reset local fields (the status stays on what was just saved)
+      setDueAt(undefined);
       setOperatorMsg('');
       setResultFile(null);
       setResultCertNumber('');
@@ -416,6 +425,8 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                 </div>
               </div>
 
+              <CustomerCases request={selectedReq} requests={requests} serviceTitle={getServiceTitle} onOpen={setSelectedReq} statusLabel={getRequestStatusLabel} />
+
               {/* Final Result Issued Document Card (If already completed or generated) */}
               {selectedReq.finalDocument && (
                 <div className="bg-gradient-to-r from-emerald-500 to-teal-600 text-white p-6 rounded-3xl shadow-md space-y-3">
@@ -594,15 +605,19 @@ export default function DashboardOperator({ requests, services, currentUser, onU
                     className="w-full bg-slate-50 border border-slate-200 focus:border-[#9c27b0] outline-none p-3 rounded-2xl text-xs font-bold text-slate-800"
                   >
                     <option value="" disabled>-- وضعیت پرونده را انتخاب کنید --</option>
+                    <option value="pending">در انتظار بررسی (Pending)</option>
+                    <option value="under_review">در حال بررسی مدارک (Under Review)</option>
                     <option value="in_progress">در حال انجام (In Progress)</option>
                     <option value="waiting_for_documents">نیاز به اصلاح یا کسری مدرک (Waiting for Documents)</option>
                     <option value="completed">تکمیل پرونده و صدور سند نهایی (Completed)</option>
                     <option value="rejected">رد کل درخواست (Rejected)</option>
                   </select>
                   <p id="operator-request-status-help" role={statusError ? 'alert' : undefined} className={`text-xs ${statusError ? 'text-rose-700' : 'text-slate-500'}`}>
-                    برای ثبت اقدامات، انتخاب وضعیت پرونده الزامی است.
+                    {statusError ? 'برای ثبت اقدامات، وضعیت پرونده را انتخاب کنید.' : 'وضعیت فعلی از پیش انتخاب شده است؛ برای ثبت پیام یا بررسی مدارک کافی است یک بار «ثبت اقدامات» را بزنید.'}
                   </p>
                 </div>
+
+                <DueControl request={selectedReq} value={dueAt} onChange={setDueAt} />
 
                 {/* Issuance of Final Document Form */}
                 {(nextStatus === 'completed' || selectedReq.status === 'completed') && (

@@ -8,6 +8,7 @@ import { ServiceRequest, Service, Message, UploadedFile, User } from '../types.j
 import { apiFetch } from '../utils/api.js';
 import ChatBox from './ChatBox.js';
 import RequestDocuments from './RequestDocuments';
+import { getDue, dueLeft, formatDue } from '../utils/due';
 import ReferralCard from './ReferralCard';
 import PaymentGateway, { PaymentGatewayReceipt } from './PaymentGateway.js';
 import { 
@@ -543,6 +544,7 @@ export default function DashboardUser({
                       <div>تاریخ ثبت پرونده: <strong className="text-slate-800">{selectedReq.created_at}</strong></div>
                       <div>آخرین بروزرسانی: <strong className="text-slate-800">{selectedReq.updated_at}</strong></div>
                     </div>
+                    <DueLine request={selectedReq} />
                   </div>
 
                   {/* Form fields */}
@@ -1023,6 +1025,7 @@ export default function DashboardUser({
                               <div>
                                 <span className="text-xs text-slate-500 font-mono font-bold block">کد رهگیری: {req.trackingCode}</span>
                                 <h4 className="text-xs sm:text-sm font-black text-slate-900 mt-0.5">{getServiceTitle(req.serviceId)}</h4>
+                                <DueLine request={req} compact />
                               </div>
                               <div className="flex items-center gap-3">
                                 {getStatusBadge(req.status)}
@@ -1217,6 +1220,7 @@ export default function DashboardUser({
                                   <div>
                                     <span className="text-xs text-slate-500 font-mono font-bold">کد رهگیری: {req.trackingCode}</span>
                                     <h3 className="text-sm sm:text-base font-black text-slate-900 mt-1">{getServiceTitle(req.serviceId)}</h3>
+                                    <DueLine request={req} compact />
                                   </div>
                                   {getStatusBadge(req.status)}
                                 </div>
@@ -1858,4 +1862,17 @@ export default function DashboardUser({
 
     </div>
   );
+}
+
+
+// Deadline the expert announced for this order (set from the staff panel).
+function DueLine({ request, compact = false }: { request: ServiceRequest; compact?: boolean }) {
+  const due = getDue(request);
+  if (!due || ['completed', 'rejected', 'cancelled'].includes(request.status)) return null;
+  const left = dueLeft(due);
+  return compact
+    ? <span className={`block text-xs mt-1 font-bold ${left.late ? 'text-rose-700' : 'text-emerald-700'}`}>موعد انجام: {formatDue(due)}</span>
+    : <div className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs sm:text-sm font-bold ${left.late ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>
+        <span>موعد انجام سفارش: {formatDue(due)}</span><span>{left.text}</span>
+      </div>;
 }

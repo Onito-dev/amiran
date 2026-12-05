@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { findServiceBySlug, getServicePath, decodeServiceSlug } from './utils/serviceRoutes';
 import LandingPage from './components/LandingPage';
+import { useLook } from './looks/LookContext';
 import ServiceCatalogPage from './components/ServiceCatalogPage.js';
 import ServiceDetail from './components/ServiceDetail.js';
 import AuthModal from './components/AuthModal.js';
@@ -20,14 +21,22 @@ import { User, Service, ServiceRequest, Notification } from './types.js';
 import { apiFetch, getToken, setToken, captureReferral } from './utils/api.js';
 import { ShieldCheck } from 'lucide-react';
 
+// Each route mounts its own App, so the catalogue is cached for the session:
+// going back to a page renders it at once, and the browser can restore the
+// scroll position instead of landing on a half-loaded page.
+let catalogCache: { services: Service[]; categories: string[] } | null = null;
+// Counts in-app navigations, so "back" buttons can return to where the
+// visitor came from rather than always to the catalogue.
+let navCount = 0;
+
 export default function App({ staffPortal = false, initialService }: { staffPortal?: boolean; initialService?: Service }) {
   const router = useRouter();
   const pathname = usePathname() || '/';
   const searchParams = useSearchParams();
   useEffect(() => { void captureReferral(); }, [searchParams]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [services, setServices] = useState<Service[]>(initialService ? [initialService] : []);
-  const [categories, setCategories] = useState<string[]>([]);
+  const [services, setServices] = useState<Service[]>(catalogCache?.services || (initialService ? [initialService] : []));
+  const [categories, setCategories] = useState<string[]>(catalogCache?.categories || []);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
 
   const [requestsLoading, setRequestsLoading] = useState(false);
@@ -45,8 +54,9 @@ export default function App({ staffPortal = false, initialService }: { staffPort
 
   // Modals & UI States
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const { look } = useLook();
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogLoading, setCatalogLoading] = useState(!catalogCache);
   const [catalogError, setCatalogError] = useState(false);
 
   // Portal split: /admin is a separate application surface with its own sign-in.
@@ -86,9 +96,13 @@ export default function App({ staffPortal = false, initialService }: { staffPort
 
   const openPublicSite = () => router.push('/');
 
+  useEffect(() => { navCount++; }, [pathname]);
+  // Return to the previous page of this site when there is one.
+  const goBack = (fallback: () => void) => { if (navCount > 1 && window.history.length > 1) router.back(); else fallback(); };
+
   // Fetch initial services & requests on load
   const fetchData = async () => {
-    setCatalogLoading(true);
+    if (!catalogCache) setCatalogLoading(true);
     setCatalogError(false);
     try {
       const servResponse = await apiFetch('/api/v1/services', { auth: false });
@@ -96,6 +110,7 @@ export default function App({ staffPortal = false, initialService }: { staffPort
       if (servResponse.ok) {
         setServices(servData.services);
         setCategories(servData.categories);
+        catalogCache = { services: servData.services, categories: servData.categories };
       } else {
         setCatalogError(true);
       }
@@ -405,18 +420,21 @@ export default function App({ staffPortal = false, initialService }: { staffPort
     );
   }
 
+  // A design look owns its whole home page (own header and footer, no app sidebar).
+  const fullLook = activeView === 'home' && look !== 'original';
+
   return (
-    <div className="app-shell">
+    <div className={fullLook ? 'app-shell app-shell--look' : 'app-shell'}>
 
       {/* 1. Header Navigation */}
-      <Navbar
+      {!fullLook && <Navbar
         currentUser={currentUser}
         onOpenAuth={() => setShowAuthModal(true)}
         onLogout={handleLogout}
         activeView={activeView}
         notifications={notifications}
         onMarkNotificationsRead={() => setNotifications(prev => prev.map(n => ({ ...n, read: true })))}
-      />
+      />}
 
       {/* Staff notice: management tooling lives behind /admin, not here */}
       {isStaffUser(currentUser) && (
@@ -441,7 +459,7 @@ export default function App({ staffPortal = false, initialService }: { staffPort
       )}
 
       {/* 2. Main Body Content Switcher */}
-      <main id="main-content" tabIndex={-1} className="app-main">
+      <main id="main-content" tabIndex={-1} className="app-main" key={activeView === 'catalog' ? 'catalog' : pathname} data-route-in>
         <Suspense fallback={
           <div className="min-h-[60vh] flex items-center justify-center">
             <div className="w-10 h-10 border-4 border-purple-200 border-t-[#9c27b0] rounded-full animate-spin"></div>
@@ -453,7 +471,8 @@ export default function App({ staffPortal = false, initialService }: { staffPort
               loading={catalogLoading} error={catalogError} onRetry={fetchData}
               onSearch={(term) => navigateTo('catalog', null, term)}
               onExplore={() => navigateTo('catalog')}
-              onSelectService={handleSelectService} />
+              onSelectService={handleSelectService}
+              user={currentUser} onOpenAuth={() => setShowAuthModal(true)} requests={requests} />
           )}
 
           {activeView === 'catalog' && (
@@ -473,7 +492,7 @@ export default function App({ staffPortal = false, initialService }: { staffPort
           {activeView === 'service-detail' && selectedService && (
             <ServiceDetail
               service={selectedService}
-              onBack={() => navigateTo('catalog')}
+              onBack={() => goBack(() => navigateTo('catalog'))}
               onStartRequest={handleStartRequestWizard}
               isLoggedIn={currentUser !== null}
             />
@@ -490,7 +509,7 @@ export default function App({ staffPortal = false, initialService }: { staffPort
             <RequestWizard
               service={selectedService}
               currentUser={currentUser}
-              onBack={() => navigateTo('service-detail', selectedService)}
+              onBack={() => goBack(() => navigateTo('service-detail', selectedService))}
               onFinish={() => {
                 navigateTo('dashboard');
                 refreshRequests();
@@ -543,10 +562,10 @@ export default function App({ staffPortal = false, initialService }: { staffPort
         onLoginSuccess={handleLoginSuccess}
       />
 
-      <footer className="app-footer">
+      {!fullLook && <footer className="app-footer">
         <span>امیرانت؛ همراه کارهای اداری شما</span>
         <div><a href="tel:02188990011">پشتیبانی <span className="phone-number">۰۲۱–۸۸۹۹۰۰۱۱</span></a><a href="/terms.html">قوانین و مقررات</a><a href="/privacy.html">حریم خصوصی</a></div>
-      </footer>
+      </footer>}
 
     </div>
   );

@@ -1,24 +1,4 @@
 {
-  "users": [
-    {
-      "id": "usr_admin_1",
-      "phoneNumber": "09121111111",
-      "email": "admin@amirant.ir",
-      "firstName": "مدیر",
-      "lastName": "سیستم",
-      "role": "admin",
-      "dateJoined": "۱۴۰۲/۰۱/۰۱"
-    },
-    {
-      "id": "usr_operator_1",
-      "phoneNumber": "09122222222",
-      "email": "operator@amirant.ir",
-      "firstName": "کارشناس",
-      "lastName": "پشتیبانی",
-      "role": "operator",
-      "dateJoined": "۱۴۰۲/۰۲/۱۵"
-    }
-  ],
   "services": [
     {
       "id": "srv_company_reg",
@@ -76,7 +56,10 @@
           "label": "نوع کارت",
           "type": "select",
           "required": true,
-          "options": ["حقیقی", "حقوقی"]
+          "options": [
+            "حقیقی",
+            "حقوقی"
+          ]
         },
         {
           "name": "activity_code",
@@ -113,7 +96,10 @@
           "label": "سال مالیاتی",
           "type": "select",
           "required": true,
-          "options": ["۱۴۰۲", "۱۴۰۳"]
+          "options": [
+            "۱۴۰۲",
+            "۱۴۰۳"
+          ]
         },
         {
           "name": "turnover",
@@ -149,7 +135,12 @@
           "label": "نوع خودرو",
           "type": "select",
           "required": true,
-          "options": ["سواری", "وانت", "کامیون", "اتوبوس"]
+          "options": [
+            "سواری",
+            "وانت",
+            "کامیون",
+            "اتوبوس"
+          ]
         },
         {
           "name": "plate_number",
@@ -216,7 +207,13 @@
           "label": "پلتفرم اصلی فعالیت",
           "type": "select",
           "required": true,
-          "options": ["اینستاگرام", "آپارات", "یوتیوب", "تلگرام", "سایر"]
+          "options": [
+            "اینستاگرام",
+            "آپارات",
+            "یوتیوب",
+            "تلگرام",
+            "سایر"
+          ]
         },
         {
           "name": "followers_count",

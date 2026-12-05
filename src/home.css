@@ -467,9 +467,7 @@ section[id],[id="catalog-results"] { scroll-margin-top:96px; }
   .dashboard-tabs>button { flex:1 1 45%; font-size:11px; padding-inline:8px; }
   .dashboard-tabs>button>span { display:none; }
 }
-@media (prefers-reduced-motion:reduce) {
-  *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
-}
+
 
 
 /* The staff portal shares typography and surfaces, with its own access boundary. */

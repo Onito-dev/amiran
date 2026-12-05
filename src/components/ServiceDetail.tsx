@@ -1,5 +1,4 @@
 import React from 'react';
-import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, FileText, Headphones, ShieldCheck } from 'lucide-react';
 import type { Service } from '../types';
 import { formatNumber, formatPrice } from '../utils/jalali';
@@ -12,7 +11,7 @@ export default function ServiceDetail({ service, onBack, onStartRequest, isLogge
   const Icon = getServiceIcon(service.icon);
   const documents = Array.isArray(service.requiredDocuments) ? service.requiredDocuments : [];
   return <div className="app-page service-detail-page">
-    <Link className="back-link" href="/services"><ArrowRight size={17} aria-hidden="true" />بازگشت به خدمات</Link>
+    <a className="back-link" href="/services" onClick={event => { event.preventDefault(); onBack(); }}><ArrowRight size={17} aria-hidden="true" />بازگشت</a>
     <div className="detail-heading"><span className="detail-service-icon"><Icon size={30} aria-hidden="true" /></span><PageHeading eyebrow={service.category} title={service.title} description={service.description} /></div>
     <div className="detail-layout">
       <div className="detail-content">

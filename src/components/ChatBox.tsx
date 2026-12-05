@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Send, FileText, Sparkles, Paperclip, User, Shield, CheckCircle } from 'lucide-react';
 import { Message, UserRole } from '../types.js';
+import { getToken } from '../utils/api';
 
 interface ChatBoxProps {
   messages: Message[];
@@ -14,6 +15,9 @@ export default function ChatBox({ messages, currentUserId, currentUserRole, curr
   const [inputText, setInputText] = useState('');
   const [attachedFile, setAttachedFile] = useState<{ name: string; url: string } | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
 
   const scrollToBottom = () => {
     if (messagesContainerRef.current) {
@@ -39,13 +43,26 @@ export default function ChatBox({ messages, currentUserId, currentUserRole, curr
     setAttachedFile(null);
   };
 
-  const simulateAttachment = () => {
-    const fileNames = ['مدارک_تکمیلی_نهایی.pdf', 'تصویر_فیش_بانکی.jpg', 'سند_مالکیت_ثبتی.pdf', 'پروانه_کسب_جدید.png'];
-    const randomName = fileNames[Math.floor(Math.random() * fileNames.length)];
-    setAttachedFile({
-      name: randomName,
-      url: `/uploads/${randomName}`
-    });
+  // Real upload: the file is stored server-side and the message carries its
+  // ACL-checked /api/v1/files/<id> link (the server rejects any other URL).
+  const uploadAttachment = async (file: File) => {
+    setUploadError('');
+    if (file.size > 15 * 1024 * 1024) { setUploadError('حجم فایل نباید بیشتر از ۱۵ مگابایت باشد.'); return; }
+    setUploading(true);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const token = getToken();
+      const response = await fetch('/api/v1/uploads', { method: 'POST', body, headers: token ? { Authorization: 'Bearer ' + token } : {} });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'بارگذاری پیوست ممکن نشد.');
+      setAttachedFile({ name: data.fileName || file.name, url: data.url });
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : 'بارگذاری پیوست ممکن نشد.');
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   return (
@@ -152,10 +169,14 @@ export default function ChatBox({ messages, currentUserId, currentUserRole, curr
           </div>
         )}
 
+        {uploadError && <p role="alert" className="text-xs text-red-600">{uploadError}</p>}
+        <input ref={fileInputRef} type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.zip" onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadAttachment(f); }} />
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={simulateAttachment}
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            aria-label="پیوست فایل"
             className="p-2.5 bg-slate-50 hover:bg-slate-100 text-slate-500 rounded-xl border border-slate-200/50 transition-colors cursor-pointer"
             title="پیوست سند"
           >

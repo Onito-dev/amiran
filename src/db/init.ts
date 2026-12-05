@@ -199,6 +199,38 @@ export async function ensureTablesExist() {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `);
+
+  // One account per phone number: login looks accounts up by phone, so a
+  // duplicate would make "which account am I?" random. If production already
+  // holds duplicates the index cannot be built; log it loudly instead of
+  // refusing to boot, and fix the rows by hand.
+  try {
+    await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS users_phone_number_unique ON users (phone_number)`);
+  } catch (err) {
+    console.error("[db] WARNING: duplicate phone numbers in users; unique index not created. Resolve duplicates:", (err as Error).message);
+  }
+}
+
+/**
+ * Development-only staff accounts, taken from the environment. Production
+ * NEVER seeds staff: create the first admin with `npm run db:init` style
+ * one-off scripts or SQL, using a phone number you actually own.
+ *   DEV_ADMIN_PHONE=09xxxxxxxxx  DEV_OPERATOR_PHONE=09xxxxxxxxx
+ */
+async function seedDevStaff() {
+  if (process.env.NODE_ENV === "production") return;
+  const staff = [
+    { uid: "dev-admin", phone: process.env.DEV_ADMIN_PHONE, role: "admin" as const, firstName: "مدیر", lastName: "آزمایشی" },
+    { uid: "dev-operator", phone: process.env.DEV_OPERATOR_PHONE, role: "operator" as const, firstName: "کارشناس", lastName: "آزمایشی" },
+  ];
+  for (const s of staff) {
+    if (!s.phone || !/^09\d{9}$/.test(s.phone)) continue;
+    const existing = await db.select().from(users).where(eq(users.phoneNumber, s.phone));
+    if (existing.length === 0) {
+      await db.insert(users).values({ uid: s.uid, phoneNumber: s.phone, firstName: s.firstName, lastName: s.lastName, role: s.role, dateJoined: new Date().toLocaleDateString("fa-IR") });
+      console.log(`[db] dev ${s.role} seeded for ${s.phone}`);
+    }
+  }
 }
 
 /**
@@ -295,6 +327,7 @@ export function initDatabaseIfNeeded(): Promise<void> {
       await ensureTablesExist();
       await ensurePromotionTables();
       await seedDatabase();
+      await seedDevStaff();
     })().catch((err) => {
       dbInitPromise = null;
       throw err;

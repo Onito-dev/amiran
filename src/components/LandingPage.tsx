@@ -3,15 +3,18 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { getServicePath } from '../utils/serviceRoutes';
 import { ArrowLeft, ArrowUpLeft, Search, FileText, Headphones, ChevronDown, LoaderCircle, CircleCheck, Layers3, CircleHelp } from 'lucide-react';
-import type { Service, PublicTracking } from '../types';
+import type { User, Service, PublicTracking, ServiceRequest } from '../types';
 import { formatNumber } from '../utils/jalali';
 import { apiFetch } from '../utils/api';
 import PageHeading from './PageHeading';
 import { getServiceIcon } from '../utils/serviceIcons';
+import { useLook } from '../looks/LookContext';
+import { LOOK_HOMES } from '../looks/homes';
 
 interface Props {
   trackingOnly?: boolean; services: Service[]; categories: string[]; loading: boolean; error: boolean;
   onRetry: () => void; onSearch: (term: string) => void; onExplore: () => void; onSelectService: (service: Service) => void;
+  user?: User | null; onOpenAuth?: () => void; requests?: ServiceRequest[];
 }
 const statuses: Record<string, string> = { pending: 'در انتظار بررسی', waiting_for_documents: 'نیازمند تکمیل مدارک', under_review: 'بررسی کارشناسی', in_progress: 'در حال انجام', completed: 'تکمیل و تحویل', rejected: 'رد شده', cancelled: 'لغو شده' };
 const faqs = [
@@ -27,13 +30,14 @@ const steps = [
   { title: 'دریافت نتیجه', text: 'اسناد نهایی را از کارتابل خود دریافت کنید.' },
 ];
 
-export default function LandingPage({ trackingOnly = false, services, categories, loading, error, onRetry, onSearch, onExplore, onSelectService }: Props) {
+export default function LandingPage({ trackingOnly = false, services, categories, loading, error, onRetry, onSearch, onExplore, onSelectService, user = null, onOpenAuth = () => {}, requests = [] }: Props) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('همه');
   const [code, setCode] = useState('');
   const [tracking, setTracking] = useState<PublicTracking | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const { look } = useLook();
   const active = services.filter(s => s.isActive !== false);
   const filtered = active.filter(s => category === 'همه' || s.category === category);
   const groups = Array.from(new Set(filtered.map(service => service.category || 'سایر خدمات')));
@@ -64,6 +68,11 @@ export default function LandingPage({ trackingOnly = false, services, categories
     {trackingSection}
     <div className="tracking-help-grid"><div className="app-panel"><FileText size={23} aria-hidden="true" /><h2>کد رهگیری را پیدا نمی‌کنید؟</h2><p>وارد کارتابل شوید و درخواست‌های ثبت‌شدهٔ خود را ببینید.</p><Link href="/dashboard" className="text-button">رفتن به کارتابل <ArrowLeft size={16} aria-hidden="true" /></Link></div><div className="app-panel"><Headphones size={23} aria-hidden="true" /><h2>به راهنمایی نیاز دارید؟</h2><p>برای پیگیری یا تکمیل مدارک با پشتیبانی صحبت کنید.</p><a className="text-button" href="tel:02188990011">تماس با پشتیبانی <ArrowLeft size={16} aria-hidden="true" /></a></div></div>
   </div>;
+
+  // Every look except the original brings its own home composition; the
+  // tracking form and its logic are shared.
+  const LookHome = look !== 'original' ? LOOK_HOMES[look] : undefined;
+  if (LookHome && !trackingOnly) return <LookHome services={active} categories={categories.filter(c => c !== 'همه')} loading={loading} error={error} onRetry={onRetry} onSearch={onSearch} onExplore={onExplore} tracking={trackingSection} faqs={faqs} steps={steps} user={user} onOpenAuth={onOpenAuth} requests={requests} />;
 
   return <div className="landing app-page service-directory-home">
     <section className="home-hero">
