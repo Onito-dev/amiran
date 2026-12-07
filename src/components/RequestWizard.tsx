@@ -215,30 +215,6 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
     }
   };
 
-  const handlePaymentSuccess = async (receipt?: { authority: string; refId: string }) => {
-    if (!createdRequest) return;
-    try {
-      const response = await apiFetch(`/api/v1/requests/${createdRequest.id}/pay`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          paymentMethod: 'gateway',
-          gatewayAuthority: receipt?.authority
-        })
-      });
-      const data = await response.json();
-      if (response.ok) {
-        setCreatedRequest(data.request);
-        setShowPaymentGateway(false);
-        setStep(5); // Proceed to success step!
-      } else {
-        alert(data.error || "تایید تراکنش با خطا مواجه شد");
-      }
-    } catch (err) {
-      alert("تایید تراکنش با خطا مواجه شد");
-    }
-  };
-
   if (showPaymentGateway && createdRequest) {
     return (
       <PaymentGateway
@@ -246,9 +222,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
         trackingCode={createdRequest.trackingCode}
         serviceTitle={service.title}
         requestId={createdRequest.id}
-        userPhone={currentUser.phoneNumber}
         type="request"
-        onSuccess={handlePaymentSuccess}
         onCancel={() => setShowPaymentGateway(false)}
       />
     );
@@ -545,7 +519,7 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                           <CreditCard className="w-4 h-4" />
                         </div>
                         <div>
-                          <h4 className="text-xs font-black text-slate-900">درگاه امن زرین‌پال و شاپرک</h4>
+                          <h4 className="text-xs font-black text-slate-900">درگاه پرداخت پی‌پینگ</h4>
                           <span className="text-[11px] text-slate-500 font-medium">کلیه کارت‌های بانکی عضو شتاب</span>
                         </div>
                       </div>
@@ -557,11 +531,6 @@ export default function RequestWizard({ service, currentUser, onBack, onFinish }
                         className="accent-[#9c27b0] w-4 h-4 cursor-pointer"
                       />
                     </div>
-
-                    <span className="text-[11px] bg-amber-50 text-amber-900 font-bold px-2 py-1 rounded-md border border-amber-200 flex items-center justify-between">
-                      <span>اتصال مستقیم شاپرک و رمز پویا</span>
-                      <span className="text-[10px] text-amber-700 font-mono">ZarinPal v4</span>
-                    </span>
                   </div>
                 </div>
               </div>

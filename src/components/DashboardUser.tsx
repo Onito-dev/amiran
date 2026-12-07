@@ -10,15 +10,18 @@ import ChatBox from './ChatBox.js';
 import RequestDocuments from './RequestDocuments';
 import { getDue, dueLeft, formatDue } from '../utils/due';
 import ReferralCard from './ReferralCard';
-import PaymentGateway, { PaymentGatewayReceipt } from './PaymentGateway.js';
+import PaymentGateway from './PaymentGateway';
+import PaypingResult from './PaypingResult';
 import { 
   Clock, Eye, MessageSquare, CheckCircle2, FileText, AlertTriangle, ArrowRight, 
   ClipboardList, Sparkles, UserCheck, CreditCard, LayoutDashboard, FolderOpen, 
   Bot, ShieldCheck, User as UserIcon, Send, CheckCircle, Trash, Download, Plus, 
   Sparkle, AlertCircle, RefreshCw, Wallet, ArrowUpRight, ArrowDownLeft, Shield, 
-  HelpCircle, Receipt, Check, Search, X, Ban, Star, Award, ThumbsUp
+  HelpCircle, Receipt, Search, X, Ban, Star, Award, ThumbsUp
 } from 'lucide-react';
 import { formatPrice, formatNumber, formatPhoneNumber } from '../utils/jalali.js';
+
+type WalletCredit = { id: string; title: string; amount: number; refId: string | null; date: string };
 
 interface DashboardUserProps {
   currentUser: User;
@@ -27,6 +30,9 @@ interface DashboardUserProps {
   onSendMessage: (requestId: string, content: string, attachmentName?: string, attachmentUrl?: string) => void;
   onRefreshRequests: () => void;
   onUserUpdate?: (user: User) => void;
+  paymentCode?: string;
+  paymentTab?: 'cases' | 'wallet';
+  onDismissPayment: () => void;
 }
 
 export default function DashboardUser({ 
@@ -35,11 +41,17 @@ export default function DashboardUser({
   services, 
   onSendMessage, 
   onRefreshRequests,
-  onUserUpdate 
+  onUserUpdate,
+  paymentCode,
+  paymentTab,
+  onDismissPayment,
 }: DashboardUserProps) {
   // Navigation State
-  const [activeMenu, setActiveMenu] = useState<'overview' | 'cases' | 'wallet' | 'vault' | 'profile'>('overview');
+  const [activeMenu, setActiveMenu] = useState<'overview' | 'cases' | 'wallet' | 'vault' | 'profile'>(paymentTab ?? 'overview');
   const [selectedReq, setSelectedReq] = useState<ServiceRequest | null>(null);
+  useEffect(() => {
+    if (paymentTab) setActiveMenu(paymentTab);
+  }, [paymentCode, paymentTab]);
 
   // Cases Filter & Search State
   const [caseSearchTerm, setCaseSearchTerm] = useState('');
@@ -53,10 +65,26 @@ export default function DashboardUser({
   // Wallet State
   const [walletBalance, setWalletBalance] = useState<number>(currentUser.walletBalance || 0);
   const [topupAmount, setTopupAmount] = useState<string>('200000');
-  const [isTopupLoading, setIsTopupLoading] = useState(false);
-  const [topupSuccessMessage, setTopupSuccessMessage] = useState<string | null>(null);
-  const [activeZarinpalTopup, setActiveZarinpalTopup] = useState<{ amount: number } | null>(null);
-  const [payingRequestZarinpal, setPayingRequestZarinpal] = useState<ServiceRequest | null>(null);
+  const [walletCheckoutAmount, setWalletCheckoutAmount] = useState<number | null>(null);
+  const [caseCheckoutId, setCaseCheckoutId] = useState<string | null>(null);
+  const [walletCredits, setWalletCredits] = useState<WalletCredit[]>([]);
+  const [walletHistoryError, setWalletHistoryError] = useState(false);
+
+  useEffect(() => {
+    if (activeMenu !== 'wallet') return;
+    const controller = new AbortController();
+    apiFetch(`/api/v1/users/${currentUser.id}/wallet`, { signal: controller.signal, cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error('Cannot load wallet history');
+        const data = await response.json();
+        if (!controller.signal.aborted) {
+          setWalletCredits(data.gatewayCredits ?? []);
+          setWalletHistoryError(false);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setWalletHistoryError(true); });
+    return () => controller.abort();
+  }, [activeMenu, currentUser.id, currentUser.walletBalance]);
 
   // Document Vault State
   const [vaultFiles, setVaultFiles] = useState<Array<{ id: string, name: string, url: string, requestId: string, size: string, uploadedAt: string, status: string, serviceTitle: string }>>([]);
@@ -354,8 +382,17 @@ export default function DashboardUser({
   const activeRequests = userRequests.filter(r => r.status !== 'completed' && r.status !== 'rejected' && r.status !== 'cancelled');
   const completedRequests = userRequests.filter(r => r.status === 'completed');
 
-  // Compute transaction records from requests and refunds
+  // Combine confirmed gateway credits with case payments and refunds.
   const transactionHistory = [
+    ...walletCredits.map(credit => ({
+      id: credit.id,
+      title: credit.title,
+      trackingCode: credit.refId ?? '—',
+      amount: credit.amount,
+      date: credit.date ? new Date(credit.date).toLocaleString('fa-IR') : '—',
+      type: 'credit' as const,
+      status: 'واریز شد',
+    })),
     ...userRequests
       .filter(r => r.invoice && r.invoice.status === 'paid')
       .map(r => ({
@@ -378,13 +415,7 @@ export default function DashboardUser({
         type: 'refund' as const,
         status: 'واریز شد'
       }))
-  ].sort((a, b) => b.id.localeCompare(a.id));
-
-  // Handle Wallet Top-up via ZarinPal Gateway
-  const handleTopup = (amountToAdd: number) => {
-    if (!amountToAdd || amountToAdd <= 0) return;
-    setActiveZarinpalTopup({ amount: amountToAdd });
-  };
+  ];
 
   const handleVaultDownload = async (file: typeof vaultFiles[number]) => {
     setVaultFeedback('');
@@ -403,6 +434,10 @@ export default function DashboardUser({
   return (
     <div className="app-page dashboard-page rtl-dir text-right animate-fade-in">
       
+      {paymentCode && (
+        <PaypingResult key={paymentCode} code={paymentCode} onVerified={onRefreshRequests} onDismiss={onDismissPayment} />
+      )}
+
       {/* Header Profile Title section */}
       <div className="dashboard-profile app-panel flex flex-col md:flex-row justify-between items-start md:items-center gap-5 min-w-0">
         <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
@@ -899,7 +934,7 @@ export default function DashboardUser({
                       <div>
                         <span className="text-slate-400 block mb-1">شیوه پرداخت:</span>
                         <span className="font-bold text-purple-800">
-                          {selectedReq.invoice?.paymentMethod === 'wallet' ? 'کیف پول الکترونیکی' : 'درگاه امن زرین‌پال و شاپرک'}
+                          {selectedReq.invoice?.paymentMethod === 'wallet' ? 'کیف پول الکترونیکی' : 'درگاه پرداخت آنلاین'}
                         </span>
                       </div>
                       <div>
@@ -920,26 +955,36 @@ export default function DashboardUser({
                       </div>
                     </div>
 
-                    {/* Show Zarinpal Reference code if paid */}
+                    {/* Reference for a settled payment */}
                     {selectedReq.paymentTrackingCode && (
                       <div className="flex justify-between items-center text-xs text-slate-700 bg-slate-50 p-3 rounded-xl border border-slate-200">
-                        <span className="font-bold text-slate-600">شماره تراکنش شاپرک (RefID):</span>
+                        <span className="font-bold text-slate-600">شماره پیگیری پرداخت</span>
                         <span className="font-mono font-black text-emerald-700 bg-white px-2 py-0.5 rounded border border-slate-200">
                           {selectedReq.paymentTrackingCode}
                         </span>
                       </div>
                     )}
 
-                    {/* If unpaid, show ZarinPal Payment button */}
-                    {selectedReq.invoice && selectedReq.invoice.status !== 'paid' && selectedReq.status === 'pending' && (
-                      <button
-                        type="button"
-                        onClick={() => setPayingRequestZarinpal(selectedReq)}
-                        className="w-full mt-2 py-3 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer"
-                      >
-                        <CreditCard className="w-4 h-4" />
-                        <span>پرداخت آنلاین با درگاه زرین‌پال ({formatPrice(selectedReq.invoice.amount)})</span>
-                      </button>
+                    {selectedReq.invoice?.status === 'unpaid' && !['cancelled', 'rejected', 'completed'].includes(selectedReq.status) && (
+                      caseCheckoutId === selectedReq.id ? (
+                        <PaymentGateway
+                          type="request"
+                          amount={selectedReq.invoice.amount}
+                          trackingCode={selectedReq.trackingCode}
+                          serviceTitle={getServiceTitle(selectedReq.serviceId)}
+                          requestId={selectedReq.id}
+                          onCancel={() => setCaseCheckoutId(null)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="primary-button w-full"
+                          onClick={() => setCaseCheckoutId(selectedReq.id)}
+                        >
+                          <CreditCard size={17} aria-hidden="true" />
+                          پرداخت آنلاین با پی‌پینگ ({formatPrice(selectedReq.invoice.amount)})
+                        </button>
+                      )
                     )}
 
                     {/* If cancellable */}
@@ -1313,14 +1358,6 @@ export default function DashboardUser({
                 <div className="space-y-8 animate-fade-in">
                   <ReferralCard />
                   
-                  {/* Top Notification if recharged */}
-                  {topupSuccessMessage && (
-                    <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-2 animate-fade-in">
-                      <Check className="w-5 h-5 text-emerald-600 shrink-0" />
-                      <span>{topupSuccessMessage}</span>
-                    </div>
-                  )}
-
                   {/* Main Wallet Balance & Quick Charge Card */}
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
                     
@@ -1375,7 +1412,7 @@ export default function DashboardUser({
                           <button
                             key={item.val}
                             type="button"
-                            onClick={() => setTopupAmount(item.val)}
+                            onClick={() => { setTopupAmount(item.val); setWalletCheckoutAmount(null); }}
                             className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black border transition-all cursor-pointer text-center
                               ${topupAmount === item.val
                                 ? 'bg-purple-50 border-[#9c27b0] text-[#9c27b0] shadow-xs'
@@ -1390,12 +1427,13 @@ export default function DashboardUser({
 
                       {/* Custom Input */}
                       <div className="space-y-1.5">
-                        <label className="text-xs font-black text-slate-600 block">مبلغ دلخواه برای شارژ (تومان):</label>
+                        <label htmlFor="wallet-topup-amount" className="text-xs font-black text-slate-600 block">مبلغ دلخواه برای شارژ (تومان):</label>
                         <div className="relative">
                           <input
+                            id="wallet-topup-amount"
                             type="number"
                             value={topupAmount}
-                            onChange={(e) => setTopupAmount(e.target.value)}
+                            onChange={(e) => { setTopupAmount(e.target.value); setWalletCheckoutAmount(null); }}
                             placeholder="مثال: 300000"
                             className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-black text-slate-900 outline-none focus:border-[#9c27b0] pl-16 font-mono"
                           />
@@ -1403,14 +1441,24 @@ export default function DashboardUser({
                         </div>
                       </div>
 
-                      <button
-                        onClick={() => handleTopup(Number(topupAmount))}
-                        disabled={isTopupLoading || !topupAmount || Number(topupAmount) <= 0}
-                        className="w-full py-3.5 bg-[#9c27b0] hover:bg-purple-800 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-black shadow-md shadow-purple-900/15 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <CreditCard className="w-4 h-4 text-amber-300" />
-                        <span>اتصال به درگاه زرین‌پال و شارژ {topupAmount ? new Intl.NumberFormat('fa-IR').format(Number(topupAmount)) : 0} تومان</span>
-                      </button>
+                      {walletCheckoutAmount !== null ? (
+                        <PaymentGateway
+                          type="wallet"
+                          amount={walletCheckoutAmount}
+                          serviceTitle="شارژ کیف پول امیرانت"
+                          onCancel={() => setWalletCheckoutAmount(null)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setWalletCheckoutAmount(Number(topupAmount))}
+                          disabled={!Number.isSafeInteger(Number(topupAmount)) || Number(topupAmount) <= 0}
+                          className="primary-button w-full disabled:opacity-60"
+                        >
+                          <CreditCard size={17} aria-hidden="true" />
+                          شارژ کیف پول با پی‌پینگ
+                        </button>
+                      )}
                     </div>
 
                   </div>
@@ -1434,6 +1482,7 @@ export default function DashboardUser({
                       <Receipt className="w-5 h-5 text-[#9c27b0]" />
                       <span>تاریخچه گردش مالی و تراکنش‌ها</span>
                     </h3>
+                    {walletHistoryError && <p role="status" className="text-sm text-rose-700">دریافت سوابق پرداخت درگاه ممکن نشد.</p>}
 
                     {transactionHistory.length === 0 ? (
                       <div className="text-center py-10 text-xs sm:text-sm text-slate-500 font-semibold">
@@ -1456,7 +1505,7 @@ export default function DashboardUser({
                             {transactionHistory.map((tx) => (
                               <tr key={tx.id} className="hover:bg-slate-50/60">
                                 <td className="p-3.5 flex items-center gap-2">
-                                  {tx.type === 'refund' ? (
+                                  {tx.type !== 'debit' ? (
                                     <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
                                       <ArrowDownLeft className="w-4 h-4" />
                                     </span>
@@ -1466,11 +1515,11 @@ export default function DashboardUser({
                                     </span>
                                   )}
                                   <span className="font-black text-slate-900">
-                                    {tx.type === 'refund' ? 'بازگشت وجه' : 'پرداخت خدمت'}
+                                    {tx.type === 'credit' ? 'واریز' : tx.type === 'refund' ? 'بازگشت وجه' : 'پرداخت خدمت'}
                                   </span>
                                 </td>
                                 <td className="p-3.5">{tx.title}</td>
-                                <td className="p-3.5 font-mono text-xs text-slate-500">{tx.trackingCode}</td>
+                                <td className="p-3.5 font-mono text-xs text-slate-500"><bdi>{tx.trackingCode}</bdi></td>
                                 <td className="p-3.5 text-slate-500 text-xs font-mono">{tx.date}</td>
                                 <td className="p-3.5">
                                   <span className={`font-black font-mono ${tx.amount > 0 ? 'text-emerald-600' : 'text-slate-800'}`}>
@@ -1803,63 +1852,6 @@ export default function DashboardUser({
           </div>
         </div>
       )}
-
-      {/* ZarinPal Wallet Top-up Modal Gateway */}
-      {activeZarinpalTopup && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-          <div className="w-full max-w-4xl">
-            <PaymentGateway
-              amount={activeZarinpalTopup.amount}
-              trackingCode={`WAL-${currentUser.id.slice(-6).toUpperCase()}`}
-              serviceTitle="شارژ آنلاین کیف پول - پیشخوان خدمات الکترونیک امیرانت"
-              userPhone={currentUser.phoneNumber}
-              type="wallet"
-              onSuccess={(receipt?: PaymentGatewayReceipt) => {
-                const added = activeZarinpalTopup.amount;
-                setActiveZarinpalTopup(null);
-                if (receipt?.walletBalance !== undefined) {
-                  setWalletBalance(receipt.walletBalance);
-                  onUserUpdate?.({ ...currentUser, walletBalance: receipt.walletBalance });
-                }
-                setTopupSuccessMessage(`مبلغ ${new Intl.NumberFormat('fa-IR').format(added)} تومان با موفقیت از طریق درگاه زرین‌پال شارژ شد. (شماره ارجاع: ${receipt?.refId || 'تایید شده'})`);
-                setTimeout(() => setTopupSuccessMessage(null), 5000);
-                onRefreshRequests();
-              }}
-              onCancel={() => setActiveZarinpalTopup(null)}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* ZarinPal Pending Request Payment Modal Gateway */}
-      {payingRequestZarinpal && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-          <div className="w-full max-w-4xl">
-            <PaymentGateway
-              amount={payingRequestZarinpal.invoice?.amount || 0}
-              trackingCode={payingRequestZarinpal.trackingCode}
-              serviceTitle={services.find(s => s.id === payingRequestZarinpal.serviceId)?.title || 'خدمت اداری'}
-              requestId={payingRequestZarinpal.id}
-              userPhone={currentUser.phoneNumber}
-              type="request"
-              onSuccess={(receipt?: PaymentGatewayReceipt) => {
-                setPayingRequestZarinpal(null);
-                onRefreshRequests();
-                if (selectedReq && selectedReq.id === payingRequestZarinpal.id) {
-                  setSelectedReq({
-                    ...selectedReq,
-                    status: 'under_review',
-                    paymentTrackingCode: receipt?.refId,
-                    invoice: selectedReq.invoice ? { ...selectedReq.invoice, status: 'paid', paid_at: receipt?.timestamp } : undefined,
-                  });
-                }
-              }}
-              onCancel={() => setPayingRequestZarinpal(null)}
-            />
-          </div>
-        </div>
-      )}
-
     </div>
   );
 }

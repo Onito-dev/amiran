@@ -38,7 +38,7 @@ function gatewayConfig() {
   const token = process.env.PAYPING_TOKEN?.trim();
   const domain = process.env.PAYPING_DOMAIN?.trim() || 'payping.ir';
   if (!token || !['payping.ir', 'payping.io'].includes(domain)) return null;
-  return { token, domain, api: 'https://api.' + domain + '/v3/pay' };
+  return { token, api: 'https://api.' + domain + '/v3/pay' };
 }
 
 function returnUrl(clientRefId: string) {
@@ -80,10 +80,6 @@ function payableInvoice(target: Case) {
   return invoice?.status === 'unpaid' && !['cancelled', 'rejected', 'completed'].includes(target.status)
     ? invoice
     : null;
-}
-
-export function isPaypingSession(authority: string) {
-  return authority.startsWith(prefix);
 }
 
 function activePayments(type: 'wallet' | 'request', targetId: string) {
@@ -133,7 +129,7 @@ function checkoutUrl(value: unknown) {
   }
 }
 
-async function settle(authority: string): Promise<Result> {
+async function settle(authority: string, callbackRefId?: string): Promise<Result> {
   const config = gatewayConfig();
   if (!config) return 'pending';
 
@@ -142,26 +138,34 @@ async function settle(authority: string): Promise<Result> {
       .where(eq(paymentSessions.authority, authority)).for('update');
     if (!session) return 'failed';
     if (session.status === 'verified' || session.status === 'failed') return session.status;
-    const refId = paymentReference(session.refId);
-    if (!refId || !session.callbackUrl) return 'pending';
+    const refId = callbackRefId ?? paymentReference(session.refId);
+    if (!session.callbackUrl) return 'failed';
+    if (!refId) return session.expiresAt > new Date() ? 'pending' : 'failed';
 
     const isWallet = session.type === 'wallet';
     const [target] = isWallet ? [] : await tx.select().from(serviceRequests)
       .where(eq(serviceRequests.id, session.targetId)).for('update');
-    const invoice = target ? payableInvoice(target) : null;
-    const [owner] = isWallet ? await tx.select({ walletBalance: users.walletBalance }).from(users)
+    const invoice = target?.customerId === session.userId ? payableInvoice(target) : null;
+    const settlesInvoice = target && invoice?.amount === session.amount;
+    // A case can be cancelled or its invoice changed while the payer is at the gateway.
+    // Apply the confirmed funds to the owner's wallet if the case can no longer accept them.
+    const [owner] = !settlesInvoice ? await tx.select({ walletBalance: users.walletBalance }).from(users)
       .where(eq(users.uid, session.userId)).for('update') : [];
-    if (isWallet
-      ? !owner || owner.walletBalance > 2_147_483_647 - session.amount
-      : !target || target.customerId !== session.userId || invoice?.amount !== session.amount) {
-      await tx.update(paymentSessions).set({ status: 'failed' }).where(eq(paymentSessions.authority, authority));
-      return 'failed';
+    if (!settlesInvoice && (!owner || owner.walletBalance > 2_147_483_647 - session.amount)) {
+      return 'pending';
     }
 
     const clientRefId = new URL(session.callbackUrl).searchParams.get('attempt');
+    if (!clientRefId) return 'failed';
     const code = authority.slice(prefix.length);
     const verifyBody = `{"paymentCode":${JSON.stringify(code)},"paymentRefId":${refId},"amount":${session.amount}}`;
-    const result = await gatewayPost(config, '/verify', verifyBody);
+    let result: Awaited<ReturnType<typeof gatewayPost>>;
+    try {
+      result = await gatewayPost(config, '/verify', verifyBody);
+    } catch {
+      console.warn('PayPing verification connection failed', { code });
+      return 'pending';
+    }
     // Recovery if PayPing acknowledged verification before the local transaction committed.
     const conflict = result.status === 409 && result.data?.metaData?.code === 110
       ? result.data.metaData.message
@@ -172,15 +176,17 @@ async function settle(authority: string): Promise<Result> {
       && (details?.code ?? conflict?.Code) === code
       && paymentReference(details?.paymentRefId ?? conflict?.PaymentRefId) === refId;
     if (!confirmed) {
-      if (result.status === 202 || result.status >= 500 || result.status === 429) return 'pending';
+      console.warn('PayPing verification did not confirm the stored payment', { code, status: result.status });
+      if (result.status === 202 || result.status >= 500 || [401, 403, 429].includes(result.status)) return 'pending';
       await tx.update(paymentSessions).set({ status: 'failed' }).where(eq(paymentSessions.authority, authority));
       return 'failed';
     }
 
-    const timestamp = new Date().toLocaleString('fa-IR');
-    const title = isWallet ? 'شارژ کیف پول از طریق پی‌پینگ' : 'پرداخت پرونده از طریق پی‌پینگ';
-    const description = `مبلغ ${tomans.format(session.amount)} تومان با شماره پیگیری ${refId} پرداخت شد.`;
-    if (target && invoice) {
+    const now = new Date();
+    const timestamp = now.toLocaleString('fa-IR');
+    const title = settlesInvoice ? 'پرداخت پرونده از طریق پی‌پینگ' : 'واریز پرداخت پی‌پینگ به کیف پول';
+    const description = `مبلغ ${tomans.format(session.amount)} تومان با شماره پیگیری ${refId} ${settlesInvoice ? 'پرداخت شد.' : 'به کیف پول شما واریز شد.'}`;
+    if (settlesInvoice) {
       const timeline = [...target.timeline as TimelineEvent[], {
         id: randomUUID(), status: 'under_review', title, description, timestamp,
       }];
@@ -200,7 +206,8 @@ async function settle(authority: string): Promise<Result> {
     await tx.insert(notifications).values({
       id: randomUUID(), userId: session.userId, title, description, timestamp, read: false,
     });
-    await tx.update(paymentSessions).set({ status: 'verified' }).where(eq(paymentSessions.authority, authority));
+    await tx.update(paymentSessions).set({ status: 'verified', refId, walletCreditedAt: settlesInvoice ? null : now })
+      .where(eq(paymentSessions.authority, authority));
     return 'verified';
   });
 }
@@ -236,18 +243,21 @@ export function registerPaypingRoutes(app: express.Express, authenticate: Reques
           const [target] = await tx.select().from(serviceRequests)
             .where(and(eq(serviceRequests.id, targetId), eq(serviceRequests.customerId, me.uid))).for('update');
           if (!target) return { status: 404, body: { error: 'فاکتور پرونده یافت نشد.' } };
-          amount = payableInvoice(target)?.amount;
+          const invoice = payableInvoice(target);
+          if (!invoice) return { status: 409, body: { error: 'فاکتور قابل پرداخت نیست.' } };
+          amount = invoice.amount;
           paymentTarget = target.id;
           description = 'پرداخت پرونده امیرانت ' + target.trackingCode;
-        } else {
-          const [owner] = await tx.select({ walletBalance: users.walletBalance }).from(users)
-            .where(eq(users.uid, me.uid)).for('update');
-          if (!owner || owner.walletBalance > 2_147_483_647 - Number(amount)) {
-            return { status: 400, body: { error: 'امکان شارژ کیف پول با این مبلغ وجود ندارد.' } };
-          }
         }
         if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < minAmount || amount > maxAmount) {
-          return { status: 400, body: { error: 'فاکتور قابل پرداخت نیست یا مبلغ خارج از محدودهٔ ۱٬۰۰۰ تا ۵۰٬۰۰۰٬۰۰۰ تومان است.' } };
+          return { status: 400, body: { error: 'مبلغ باید بین ۱٬۰۰۰ تا ۵۰٬۰۰۰٬۰۰۰ تومان باشد.' } };
+        }
+        if (type === 'wallet') {
+          const [owner] = await tx.select({ walletBalance: users.walletBalance }).from(users)
+            .where(eq(users.uid, me.uid)).for('update');
+          if (!owner || owner.walletBalance > 2_147_483_647 - amount) {
+            return { status: 400, body: { error: 'امکان شارژ کیف پول با این مبلغ وجود ندارد.' } };
+          }
         }
 
         const [existing] = await tx.select().from(paymentSessions).where(and(
@@ -265,7 +275,12 @@ export function registerPaypingRoutes(app: express.Express, authenticate: Reques
         }
 
         const { status, data } = await gatewayPost(config, '', JSON.stringify({
-          amount, returnUrl: callbackUrl, clientRefId, description, payerIdentity: me.phoneNumber,
+          amount,
+          returnUrl: callbackUrl,
+          clientRefId,
+          description,
+          payerIdentity: me.phoneNumber,
+          payerName: [me.firstName, me.lastName].filter(Boolean).join(' ').trim() || 'کاربر امیرانت',
         }));
         const code = paymentCode(data?.paymentCode);
         const paymentUrl = checkoutUrl(data?.url);
@@ -319,7 +334,7 @@ export function registerPaypingRoutes(app: express.Express, authenticate: Reques
                 eq(paymentSessions.authority, authority), eq(paymentSessions.status, 'pending'),
                 isNull(paymentSessions.refId),
               ));
-              await settle(authority);
+              await settle(authority, refId);
             }
           }
         }
@@ -340,12 +355,14 @@ export function registerPaypingRoutes(app: express.Express, authenticate: Reques
       ));
       if (!session) return res.status(404).json({ error: 'پرداخت یافت نشد.' });
       const status = session.status === 'pending' ? await settle(authority) : session.status;
-      const refId = status === 'verified' && !session.refId
-        ? (await db.select({ refId: paymentSessions.refId }).from(paymentSessions)
-            .where(eq(paymentSessions.authority, authority)))[0]?.refId
-        : session.refId;
+      const [confirmed] = status === 'verified' && session.status !== 'verified'
+        ? await db.select().from(paymentSessions).where(eq(paymentSessions.authority, authority))
+        : [session];
       return res.set('Cache-Control', 'no-store').json({
-        status, amount: session.amount, refId: status === 'verified' ? refId : undefined,
+        status,
+        amount: session.amount,
+        refId: status === 'verified' ? confirmed?.refId : undefined,
+        creditedToWallet: status === 'verified' && session.type === 'request' && confirmed?.walletCreditedAt ? true : undefined,
       });
     } catch (error) {
       console.error('PayPing result error', error);

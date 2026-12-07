@@ -51,6 +51,9 @@ export default function App({ staffPortal = false, initialService }: { staffPort
   const slug = decodeServiceSlug(pathname.split('/')[2] || '');
   const selectedService = findServiceBySlug(services, slug) || initialService || null;
   const searchTerm = searchParams?.get('q') || '';
+  const paymentCode = searchParams?.get('payping') || undefined;
+  const dashboardTab = searchParams?.get('tab');
+  const paymentTab = dashboardTab === 'wallet' || dashboardTab === 'cases' ? dashboardTab : undefined;
 
   // Modals & UI States
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -528,6 +531,9 @@ export default function App({ staffPortal = false, initialService }: { staffPort
                 onSendMessage={handleSendMessage}
                 onRefreshRequests={refreshRequests}
                 onUserUpdate={(u) => setCurrentUser(u)}
+                paymentCode={paymentCode}
+                paymentTab={paymentTab}
+                onDismissPayment={() => router.replace(paymentTab ? '/dashboard?tab=' + paymentTab : '/dashboard', { scroll: false })}
               />
             ) : (
               <div className="max-w-2xl mx-auto px-4 py-20 text-center space-y-4 rtl-dir text-right">

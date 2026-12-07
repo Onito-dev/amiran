@@ -13,7 +13,8 @@
     "db:studio": "drizzle-kit studio",
     "clean": "node scripts/clean.mjs",
     "lint": "tsc --noEmit",
-    "test:promotions": "tsx scripts/test-promotions.ts"
+    "test:promotions": "tsx scripts/test-promotions.ts",
+    "test:payping": "tsx scripts/test-payping.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

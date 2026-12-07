@@ -183,12 +183,14 @@ export async function ensureTablesExist() {
       status TEXT NOT NULL DEFAULT 'pending',
       ref_id TEXT,
       card_pan TEXT,
+      wallet_credited_at TIMESTAMP,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       expires_at TIMESTAMP NOT NULL
     );
   `);
   // Tables created before PayPing lack this column.
   await db.execute(sql`ALTER TABLE payment_sessions ADD COLUMN IF NOT EXISTS payment_url TEXT;`);
+  await db.execute(sql`ALTER TABLE payment_sessions ADD COLUMN IF NOT EXISTS wallet_credited_at TIMESTAMP;`);
 
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS case_files (

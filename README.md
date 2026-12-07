@@ -76,7 +76,8 @@ node scripts/mock-otp-gateway.mjs 3900
 | `APP_URL` | ✅ | نشانی عمومی سایت (برای callback پرداخت) |
 | `IPPANEL_API_KEY` | ⚠️ | کلید IPPanel؛ **یا** سه‌گانهٔ گیت‌وی زیر |
 | `OTP_GATEWAY_URL` + `OTP_GATEWAY_API_KEY` + `OTP_GATEWAY_API_SECRET` | ⚠️ | گیت‌وی مرکزی OTP/SMS (جایگزین IPPanel) |
-| `ZARINPAL_MERCHANT_ID` | ➖ | بدون آن، پرداخت غیرفعال می‌ماند (خراب نمی‌شود) |
+| `PAYPING_TOKEN` | ⚠️ | توکن پذیرندهٔ پی‌پینگ برای پرداخت پرونده و شارژ کیف پول |
+| `PAYPING_DOMAIN` | ➖ | دامنهٔ API پی‌پینگ. مقدار پیش‌فرض `payping.ir` است |
 | `ALLOW_DEV_OTP` | ➖ | فقط توسعه؛ در پروداکشن بی‌اثر است |
 | `DATABASE_URL_FILE` | ➖ | جایگزین `DATABASE_URL` برای Docker secrets |
 
@@ -84,6 +85,12 @@ node scripts/mock-otp-gateway.mjs 3900
 > پیامکی نمی‌آید و هیچ‌کس نمی‌تواند وارد شود.** این تنها اشتباه رایج هنگام انتشار است.
 
 ---
+
+### پرداخت پی‌پینگ
+
+توکن API پذیرنده را در `PAYPING_TOKEN` و نشانی عمومی HTTPS سایت را در `APP_URL` تنظیم کنید. پی‌پینگ پس از پرداخت با یک درخواست POST به مسیر `/api/v1/payment/payping/callback` بازمی‌گردد. مبلغ سفارش برحسب تومان از فاکتور خوانده می‌شود و شماره پیگیری بعد از تأیید سمت سرور در کارتابل نمایش داده می‌شود. بدون تنظیم درگاه، پرداخت آنلاین خطای پیکربندی برمی‌گرداند.
+
+برای آزمون محلی با پاسخ‌های شبیه‌سازی‌شدهٔ پی‌پینگ و پایگاه دادهٔ موقت، `npm run test:payping` را اجرا کنید. [مستندات پی‌پینگ](https://docs.payping.ir/#tag/Payment)
 
 ## اسکریپت‌ها
 

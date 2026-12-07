@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { db } from './db/index';
 import { users, serviceRequests, notifications } from './db/schema';
+import { hasActivePaypingCheckout } from './payping-payment';
 import type { Invoice } from './types';
 
 // Locks both the invoice and wallet so retries cannot debit twice and referral
@@ -15,6 +16,9 @@ export async function settleWalletRequest(id: string, caller: { uid: string; rol
     if (!invoice || !Number.isSafeInteger(invoice.amount) || invoice.amount < 0) return { status: 400, body: { error: 'فاکتور معتبر نیست.' } };
     if (invoice.status === 'paid') return { status: 200, body: { message: 'پرداخت قبلاً ثبت شده است.', request } };
     if (['cancelled', 'rejected'].includes(request.status)) return { status: 400, body: { error: 'پرونده لغوشده یا ردشده قابل پرداخت نیست.' } };
+    if (await hasActivePaypingCheckout(tx, id)) {
+      return { status: 409, body: { error: 'برای این فاکتور پرداختی در پی‌پینگ باز است. ابتدا آن را تکمیل یا در درگاه لغو کنید.' } };
+    }
     const [customer] = await tx.select().from(users).where(eq(users.uid, request.customerId)).for('update');
     if (!customer || customer.walletBalance < invoice.amount) return { status: 400, body: { error: 'موجودی کیف پول برای پرداخت این فاکتور کافی نیست.' } };
     const timestamp = new Date().toLocaleString('fa-IR');

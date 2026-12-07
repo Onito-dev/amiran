@@ -1,14 +1,38 @@
 import type express from 'express';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, or } from 'drizzle-orm';
 import { db } from './db/index';
 import { financeCategories, walletClassifications, serviceRequests, paymentSessions, referralRewards } from './db/schema';
 import type { Invoice } from './types';
 
+export async function walletGatewayCredits(userId?: string) {
+  const credits = await db.select({
+    authority: paymentSessions.authority,
+    userId: paymentSessions.userId,
+    amount: paymentSessions.amount,
+    refId: paymentSessions.refId,
+    type: paymentSessions.type,
+    createdAt: paymentSessions.createdAt,
+    creditedAt: paymentSessions.walletCreditedAt,
+  }).from(paymentSessions).where(and(
+    eq(paymentSessions.status, 'verified'),
+    or(eq(paymentSessions.type, 'wallet'), isNotNull(paymentSessions.walletCreditedAt)),
+    userId ? eq(paymentSessions.userId, userId) : undefined,
+  )).orderBy(desc(paymentSessions.createdAt));
+  return credits.map(payment => ({
+    id: `topup:${payment.authority}`,
+    userId: payment.userId,
+    title: payment.type === 'wallet' ? 'شارژ کیف پول از درگاه' : 'واریز پرداخت پرونده به کیف پول',
+    amount: payment.amount,
+    refId: payment.refId,
+    date: (payment.creditedAt ?? payment.createdAt)?.toISOString() || '',
+  }));
+}
+
 export async function walletTransactions() {
   const [cases, topups, rewards] = await Promise.all([
     db.select().from(serviceRequests),
-    db.select().from(paymentSessions).where(and(eq(paymentSessions.type, 'wallet'), eq(paymentSessions.status, 'verified'))),
+    walletGatewayCredits(),
     db.select().from(referralRewards),
   ]);
   const rows: { id: string; userId: string; title: string; amount: number; kind: 'income' | 'expense'; date: string }[] = [];
@@ -17,7 +41,7 @@ export async function walletTransactions() {
     if (invoice?.status === 'paid' && invoice.paymentMethod === 'wallet') rows.push({ id: `payment:${request.id}`, userId: request.customerId, title: `پرداخت پرونده ${request.trackingCode}`, amount: invoice.amount, kind: 'expense', date: invoice.paid_at || request.createdAt });
     if (invoice?.refunded) rows.push({ id: `refund:${request.id}`, userId: request.customerId, title: `بازگشت وجه ${request.trackingCode}`, amount: invoice.amount, kind: 'income', date: invoice.refunded_at || request.updatedAt });
   }
-  for (const payment of topups) rows.push({ id: `topup:${payment.authority}`, userId: payment.userId, title: 'شارژ کیف پول از درگاه', amount: payment.amount, kind: 'income', date: payment.createdAt?.toISOString() || '' });
+  for (const { id, userId, title, amount, date } of topups) rows.push({ id, userId, title, amount, date, kind: 'income' });
   for (const reward of rewards) rows.push({ id: `referral:${reward.customerId}`, userId: reward.referrerId, title: 'پاداش دعوت', amount: reward.amount, kind: 'income', date: reward.createdAt.toISOString() });
   return rows;
 }

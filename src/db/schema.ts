@@ -121,7 +121,7 @@ export const otpCodes = pgTable('otp_codes', {
   expiresAt: timestamp('expires_at').notNull(),
 });
 
-// 7. Payment Sessions Table (ZarinPal — multi-instance safe)
+// 7. Payment Sessions Table
 export const paymentSessions = pgTable('payment_sessions', {
   authority: text('authority').primaryKey(),
   amount: integer('amount').notNull(),
@@ -135,6 +135,7 @@ export const paymentSessions = pgTable('payment_sessions', {
   status: text('status').notNull().default('pending'), // 'pending' | 'verified' | 'failed'
   refId: text('ref_id'),
   cardPan: text('card_pan'),
+  walletCreditedAt: timestamp('wallet_credited_at'),
   createdAt: timestamp('created_at').defaultNow(),
   expiresAt: timestamp('expires_at').notNull(),
 });

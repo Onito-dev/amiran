@@ -18,13 +18,14 @@ import {
   OTP_GATEWAY_URL,
   OTP_GATEWAY_PURPOSE,
 } from "./src/otp-gateway";
-import { users, services, serviceRequests, notifications, sessions, otpCodes, paymentSessions, caseFiles } from "./src/db/schema";
+import { users, services, serviceRequests, notifications, sessions, otpCodes, caseFiles } from "./src/db/schema";
 import { eq, sql, lt, and, inArray, isNull } from "drizzle-orm";
 import { initDatabaseIfNeeded } from "./src/db/init";
 import { registerPromotionRoutes, rewardReferral, quoteDiscount } from './src/promotions-api';
 import { discountUses } from './src/db/schema';
 import { settleWalletRequest } from './src/wallet-payment';
-import { registerWalletCategoryRoutes } from './src/wallet-categories-api';
+import { registerPaypingRoutes } from './src/payping-payment';
+import { registerWalletCategoryRoutes, walletGatewayCredits } from './src/wallet-categories-api';
 
 // Initialize Gemini API Client lazily
 let ai: GoogleGenAI | null = null;
@@ -242,6 +243,7 @@ function requireRole(...allowedRoles: string[]) {
 
 registerPromotionRoutes(app, authenticate, requireRole('admin'), rateLimiter(30));
 registerWalletCategoryRoutes(app, authenticate, requireRole('admin'));
+registerPaypingRoutes(app, authenticate, rateLimiter(20));
 
 // ----------------------------------------------------
 // REAL FILE UPLOADS (stored as bytea in the case_files table)
@@ -369,7 +371,7 @@ const IPPANEL_API_KEY = process.env.IPPANEL_API_KEY || process.env.IPPANEL_TOKEN
 
 // SECURITY: exposes OTP codes in API responses for development only.
 // Forced off under NODE_ENV=production so a stray env var in the host panel can
-// never leak live OTP codes (same guard as ZARINPAL_SANDBOX below).
+// never leak live OTP codes.
 const ALLOW_DEV_OTP = process.env.ALLOW_DEV_OTP === "true" && process.env.NODE_ENV !== "production";
 
 const IPPANEL_PATTERN_CODE = process.env.IPPANEL_PATTERN_CODE || "w4yrvm5xgddjxqz";
@@ -1393,547 +1395,18 @@ app.post("/api/v1/requests/:id/documents", authenticate, async (req, res) => {
   }
 });
 
-// ----------------------------------------------------
-// ZARINPAL PAYMENT GATEWAY INTEGRATION (API v4)
-// ----------------------------------------------------
-// SECURITY: the merchant ID must come from the environment — no hardcoded
-// default, and no simulation is possible in production builds.
-const ZARINPAL_MERCHANT_ID = process.env.ZARINPAL_MERCHANT_ID || "";
-const PAYMENTS_CONFIGURED = !!ZARINPAL_MERCHANT_ID;
-const IS_PRODUCTION = process.env.NODE_ENV === "production";
-// Sandbox requires an explicit env opt-in and is force-disabled in production.
-const ZARINPAL_SANDBOX = process.env.ZARINPAL_SANDBOX === "true" && !IS_PRODUCTION;
-
-const ZARINPAL_API_HOST = ZARINPAL_SANDBOX ? "https://sandbox.zarinpal.com" : "https://payment.zarinpal.com";
-const ZARINPAL_START_PAY = ZARINPAL_SANDBOX ? "https://sandbox.zarinpal.com/pg/StartPay" : "https://payment.zarinpal.com/pg/StartPay";
-
-interface ZarinpalSession {
-  authority: string;
-  amount: number; // in Tomans (IRT)
-  description: string;
-  type: "request" | "wallet";
-  targetId: string; // request.id or user.uid
-  userId: string;
-  customerPhone?: string;
-  customerName?: string;
-  callbackUrl: string;
-  status: "pending" | "verified" | "failed";
-  refId?: string;
-  cardPan?: string;
-  fee?: number;
-  createdAt: number;
-}
-// ZarinPal payment sessions are persisted in the `payment_sessions` table so
-// multi-instance serverless deployments share the same settlement state.
-const PAYMENT_SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour
-
-let lastPaymentCleanup = 0;
-async function cleanupExpiredPaymentSessions() {
-  if (Date.now() - lastPaymentCleanup < 5 * 60 * 1000) return;
-  lastPaymentCleanup = Date.now();
-  try {
-    // Only abandoned PENDING sessions expire. Verified ones are the record that
-    // an authority was already settled and must never be deleted.
-    await db.delete(paymentSessions).where(and(eq(paymentSessions.status, "pending"), lt(paymentSessions.expiresAt, new Date())));
-  } catch (err) {
-    console.error("Payment session cleanup error:", err);
-  }
-}
-
-async function createPaymentSession(session: {
-  authority: string;
-  amount: number;
-  description: string;
-  type: "request" | "wallet";
-  targetId: string;
-  userId: string;
-  customerPhone?: string;
-  callbackUrl: string;
-}): Promise<void> {
-  await db.insert(paymentSessions).values({
-    authority: session.authority,
-    amount: session.amount,
-    description: session.description,
-    type: session.type,
-    targetId: session.targetId,
-    userId: session.userId,
-    customerPhone: session.customerPhone || null,
-    callbackUrl: session.callbackUrl,
-    status: "pending",
-    expiresAt: new Date(Date.now() + PAYMENT_SESSION_TTL_MS),
-  });
-}
-
-// Fetch a payment session row mapped to the legacy ZarinpalSession shape.
-async function getPaymentSession(authority: string): Promise<ZarinpalSession | null> {
-  const rows = await db.select().from(paymentSessions).where(eq(paymentSessions.authority, authority));
-  const row = rows[0];
-  if (!row) return null;
-  return {
-    authority: row.authority,
-    amount: row.amount,
-    description: row.description,
-    type: row.type as "request" | "wallet",
-    targetId: row.targetId,
-    userId: row.userId,
-    customerPhone: row.customerPhone || undefined,
-    callbackUrl: row.callbackUrl || "",
-    status: row.status as "pending" | "verified" | "failed",
-    refId: row.refId || undefined,
-    cardPan: row.cardPan || undefined,
-    createdAt: row.createdAt ? new Date(row.createdAt).getTime() : Date.now(),
-  };
-}
-
-async function updatePaymentSession(authority: string, fields: {
-  status?: "pending" | "verified" | "failed";
-  refId?: string;
-  cardPan?: string;
-}): Promise<void> {
-  await db
-    .update(paymentSessions)
-    .set(fields)
-    .where(eq(paymentSessions.authority, authority));
-}
-
-// Atomic anti-replay guard: flips pending -> verified in one UPDATE. Returns
-// true only for the single request that wins the transition.
-async function claimPaymentSession(authority: string): Promise<boolean> {
-  const result = await db
-    .update(paymentSessions)
-    .set({ status: "verified" })
-    .where(and(eq(paymentSessions.authority, authority), eq(paymentSessions.status, "pending")))
-    .returning({ authority: paymentSessions.authority });
-  return result.length > 0;
-}
-
-// Calls ZarinPal /pg/v4/payment/verify.json. The ONLY source of truth for a
-// successful payment. Network/timeout errors return ok:false — callers must
-// fail closed (never mark anything as paid on uncertainty).
-async function zarinpalVerify(authority: string, amount: number): Promise<{ ok: boolean; refId?: string; cardPan?: string; code: number }> {
-  try {
-    const response = await fetch(`${ZARINPAL_API_HOST}/pg/v4/payment/verify.json`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-      },
-      body: JSON.stringify({
-        merchant_id: ZARINPAL_MERCHANT_ID,
-        amount,
-        authority,
-      }),
-      signal: AbortSignal.timeout(6000),
-    });
-    const resJson: any = await response.json().catch(() => null);
-    if (resJson && resJson.data && (resJson.data.code === 100 || resJson.data.code === 101)) {
-      return {
-        ok: true,
-        refId: String(resJson.data.ref_id || ""),
-        cardPan: resJson.data.card_pan || undefined,
-        code: resJson.data.code,
-      };
-    }
-    return { ok: false, code: resJson?.errors?.code || -51 };
-  } catch (e) {
-    console.error("ZarinPal verify network error:", e);
-    return { ok: false, code: -99 }; // -99 = network failure → fail closed
-  }
-}
-
-// 1. ZarinPal Config info
-app.get("/api/v1/payment/zarinpal/config", (req, res) => {
-  res.json({
-    configured: PAYMENTS_CONFIGURED,
-    isSandbox: ZARINPAL_SANDBOX,
-    currency: "IRT",
-    gatewayTitle: "درگاه پرداخت الکترونیک زرین‌پال و شاپرک",
-    supportPhone: "021-88776655",
-  });
-});
-
-// 2. Request Payment from ZarinPal (API v4 POST /pg/v4/payment/request.json)
-app.post("/api/v1/payment/zarinpal/request", authenticate, rateLimiter(20, 60000), async (req, res) => {
-  const { type, targetId, amount, mobile, email } = req.body || {};
-  const me = (req as any).authUser;
-  let numAmount = Number(amount);
-  if (type === "wallet" && (!Number.isSafeInteger(numAmount) || numAmount < 10000 || numAmount > 500000000)) {
-    return res.status(400).json({ error: "مبلغ شارژ باید بین ۱۰٬۰۰۰ تا ۵۰۰٬۰۰۰٬۰۰۰ تومان باشد." });
-  }
-  if (type !== 'wallet') {
-    const [target] = await db.select().from(serviceRequests).where(eq(serviceRequests.id, String(targetId || '')));
-    if (!target || target.customerId !== me.uid) return res.status(403).json({ error: 'دسترسی به فاکتور مجاز نیست.' });
-    if (['cancelled', 'rejected', 'completed'].includes(target.status)) return res.status(400).json({ error: 'این پرونده قابل پرداخت نیست.' });
-    const invoice = target.invoice as Invoice | null;
-    if (!invoice || invoice.status !== 'unpaid') return res.status(400).json({ error: 'فاکتور قابل پرداخت نیست.' });
-    numAmount = invoice.amount;
-  }
-
-  if (!numAmount || numAmount <= 0) {
-    return res.status(400).json({ error: "مبلغ ارسالی نامعتبر است" });
-  }
-
-  // SECURITY: without a configured gateway, real payments are impossible.
-  // Simulation (A000 authorities) only exists in non-production environments.
-  if (!PAYMENTS_CONFIGURED && IS_PRODUCTION) {
-    return res.status(503).json({ error: "درگاه پرداخت هنوز پیکربندی نشده است. لطفاً بعداً تلاش کنید." });
-  }
-  const allowSimulation = !PAYMENTS_CONFIGURED;
-
-   const desc = (type === "wallet" ? "افزایش اعتبار کیف پول الکترونیکی - پیشخوان امیرانت" : `پرداخت هزینه پرونده اداری - پیشخوان امیرانت`);
-  // The callback is always our own URL (never caller supplied). The session
-  // row, not these query params, decides what gets settled.
-  const appUrl = process.env.APP_URL || "";
-  const origin = /^https?:\/\//.test(appUrl) ? appUrl.replace(/\/+$/, "") : `${req.protocol}://${req.get("host")}`;
-  const effectiveCallback = `${origin}/api/v1/payment/zarinpal/callback?type=${type === "wallet" ? "wallet" : "request"}&targetId=${encodeURIComponent(String(targetId || ""))}`;
-
-  let authority = "";
-  let paymentUrl = "";
-  let isSimulated = false;
-
-  try {
-    // Attempt real call to ZarinPal v4 API
-    const response = await fetch(`${ZARINPAL_API_HOST}/pg/v4/payment/request.json`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-      },
-      body: JSON.stringify({
-        merchant_id: ZARINPAL_MERCHANT_ID,
-        amount: numAmount,
-        currency: "IRT",
-        description: desc,
-        callback_url: effectiveCallback,
-        metadata: {
-          mobile: mobile || undefined,
-          email: email || undefined,
-        },
-      }),
-      signal: AbortSignal.timeout(4000),
-    });
-
-    const resJson: any = await response.json().catch(() => null);
-
-    if (resJson && resJson.data && resJson.data.code === 100 && resJson.data.authority) {
-      authority = resJson.data.authority;
-      paymentUrl = `${ZARINPAL_START_PAY}/${authority}`;
-    } else {
-      // Gateway refused the payment request — fail closed.
-      const gatewayError = resJson?.errors?.message || resJson?.error?.message || "کد " + (resJson?.errors?.code || "نامشخص");
-      if (!allowSimulation) {
-        return res.status(502).json({ success: false, error: `درگاه زرین‌پال درخواست پرداخت را نپذیرفت (${gatewayError}).` });
-      }
-      authority = "A000" + Date.now().toString(36).toUpperCase() + randId(8 - 2).toUpperCase();
-      paymentUrl = `${ZARINPAL_START_PAY}/${authority}`;
-      isSimulated = true;
-    }
-  } catch (err: any) {
-    // Network/timeout failure: never fabricate an authority in production.
-    console.error("ZarinPal request error:", err);
-    if (!allowSimulation) {
-      return res.status(502).json({ success: false, error: "ارتباط با درگاه پرداخت برقرار نشد. لطفاً چند لحظه دیگر تلاش کنید." });
-    }
-    authority = "A000" + Date.now().toString(36).toUpperCase() + randId(8 - 2).toUpperCase();
-    paymentUrl = `${ZARINPAL_START_PAY}/${authority}`;
-    isSimulated = true;
-  }
-
-  // Persist the payment session so any instance can settle it
-  await createPaymentSession({
-    authority,
-    amount: numAmount,
-    description: desc,
-    type: type === "wallet" ? "wallet" : "request",
-    targetId: targetId || "",
-    // SECURITY: wallet credit always lands on the authenticated caller's account
-    userId: me.uid,
-    customerPhone: mobile,
-    callbackUrl: effectiveCallback,
-  });
-
-  res.json({
-    success: true,
-    authority,
-    paymentUrl,
-    amount: numAmount,
-    description: desc,
-    isSandbox: ZARINPAL_SANDBOX || isSimulated,
-  });
-});
-
-// 3. Verify Payment in ZarinPal (API v4 POST /pg/v4/payment/verify.json)
-app.post("/api/v1/payment/zarinpal/verify", authenticate, rateLimiter(20, 60000), async (req, res) => {
-  const authority = String((req.body || {}).authority || "").trim();
-  const me = (req as any).authUser;
-
-  if (!authority || authority.length > 64) {
-    return res.status(400).json({ error: "کد پیگیری Authority الزامی است" });
-  }
-
-  await cleanupExpiredPaymentSessions();
-
-  // SECURITY: only an authority this server issued (and still holds) can be
-  // settled. Amount, type and target ALWAYS come from the stored session,
-  // never from the request body. Verified sessions are kept forever, so an
-  // old authority can never be replayed (ZarinPal answers 101 for it).
-  const session = await getPaymentSession(authority);
-  if (!session) {
-    return res.status(404).json({ success: false, error: "تراکنشی با این شناسه یافت نشد یا منقضی شده است." });
-  }
-  if (session.userId !== me.uid) {
-    return res.status(403).json({ success: false, error: "این تراکنش متعلق به حساب کاربری شما نیست." });
-  }
-  if (session.status !== "pending") {
-    return res.status(409).json({ success: false, error: "این تراکنش قبلاً تایید و تسویه شده است." });
-  }
-
-  const isSimulated = authority.startsWith("A000");
-  if (isSimulated && (IS_PRODUCTION || PAYMENTS_CONFIGURED)) {
-    return res.status(400).json({ success: false, code: -1, error: "شناسه تراکنش نامعتبر است." });
-  }
-  if (!isSimulated && !PAYMENTS_CONFIGURED) {
-    return res.status(503).json({ success: false, error: "درگاه پرداخت هنوز پیکربندی نشده است." });
-  }
-
-  // FAIL CLOSED: the gateway (or nothing) is the only source of truth.
-  // Code 101 ("already verified") is accepted ONLY because our own session is
-  // still pending, i.e. an earlier verify reached ZarinPal but we crashed
-  // before settling. That case can happen at most once per session.
-  const verifyResult = isSimulated
-    ? { ok: true, code: 100, refId: "ZP-SIM-" + crypto.randomInt(10000000, 99999999), cardPan: "" }
-    : await zarinpalVerify(authority, session.amount);
-  if (!verifyResult.ok) {
-    return res.status(400).json({
-      success: false,
-      code: verifyResult.code,
-      error: verifyResult.code === -99
-        ? "ارتباط با درگاه زرین‌پال برقرار نشد و وضعیت پرداخت تایید نشد. در صورت کسر وجه، مبلغ طی ۷۲ ساعت به حساب شما بازمی‌گردد."
-        : "تراکنش توسط درگاه زرین‌پال تایید نشد یا لغو گردید.",
-    });
-  }
-
-  const refId = verifyResult.refId || "";
-  const cardPan = verifyResult.cardPan || "";
-  const amount = session.amount;
-  const fmt = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
-  const timestamp = new Date().toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }) + " " + new Date().toLocaleDateString("fa-IR");
-
-  try {
-    // Claim + credit/settle happen in ONE transaction: either all of it
-    // commits or none of it does, and only one caller can win the claim.
-    const outcome = await db.transaction(async (tx) => {
-      const claimed = await tx
-        .update(paymentSessions)
-        .set({ status: "verified", refId, cardPan })
-        .where(and(eq(paymentSessions.authority, authority), eq(paymentSessions.status, "pending")))
-        .returning({ authority: paymentSessions.authority });
-      if (claimed.length === 0) {
-        return { status: 409, body: { success: false, error: "این تراکنش قبلاً تایید و تسویه شده است." } };
-      }
-
-      const creditWallet = async (title: string, description: string) => {
-        const [credited] = await tx
-          .update(users)
-          .set({ walletBalance: sql`${users.walletBalance} + ${amount}` })
-          .where(eq(users.uid, session.userId))
-          .returning();
-        if (!credited) throw new Error("payment owner account missing");
-        await tx.insert(notifications).values({ id: "notif-" + randId(8), userId: session.userId, title, description, timestamp, read: false });
-        return credited.walletBalance;
-      };
-
-      // A. Wallet top-up
-      if (session.type === "wallet") {
-        const walletBalance = await creditWallet(
-          "شارژ موفق کیف پول از طریق زرین‌پال",
-          `مبلغ ${fmt(amount)} تومان با شماره ارجاع ${refId} به کیف پول اضافه شد.`,
-        );
-        return {
-          status: 200,
-          body: { success: true, code: 100, refId, cardPan, walletBalance, addedAmount: amount, message: "کیف پول با موفقیت از طریق درگاه زرین‌پال شارژ شد." },
-        };
-      }
-
-      // B. Invoice of a service request (target recorded at request time)
-      const [targetReq] = await tx.select().from(serviceRequests).where(eq(serviceRequests.id, session.targetId)).for("update");
-      if (!targetReq || targetReq.customerId !== session.userId) throw new Error("payment target mismatch");
-      const invoice = (targetReq.invoice as any) || null;
-
-      // The money arrived but the invoice can no longer take it (paid another
-      // way meanwhile, cancelled, or the amount changed): never lose it, put
-      // it in the customer's wallet instead.
-      if (!invoice || invoice.status === "paid" || Number(invoice.amount) !== amount || ["cancelled", "rejected"].includes(targetReq.status)) {
-        const walletBalance = await creditWallet(
-          "واریز مبلغ پرداختی به کیف پول",
-          `پرداخت ${fmt(amount)} تومانی (ارجاع ${refId}) برای پرونده «${targetReq.trackingCode}» قابل اعمال نبود و به کیف پول شما واریز شد.`,
-        );
-        return { status: 200, body: { success: true, code: 100, refId, cardPan, walletBalance, addedAmount: amount, message: "مبلغ پرداختی به کیف پول شما واریز شد." } };
-      }
-
-      const paidInvoice = { ...invoice, status: "paid", paid_at: timestamp, paymentMethod: "gateway" };
-      const timeline = [
-        ...(targetReq.timeline as any[]),
-        {
-          id: "t-" + randId(5),
-          status: "under_review",
-          title: "پرداخت موفق از طریق درگاه پرداخت الکترونیک زرین‌پال (شاپرک)",
-          description: `هزینه خدمت به مبلغ ${fmt(amount)} تومان با شماره تراکنش شاپرک ${refId} تایید شد و پرونده به کارتابل کارشناس ارجاع گردید.`,
-          timestamp,
-        },
-      ];
-      const [updated] = await tx
-        .update(serviceRequests)
-        .set({ invoice: paidInvoice, paymentTrackingCode: refId, currentStep: 5, status: "under_review", operatorId: "user-op", timeline, updatedAt: timestamp })
-        .where(eq(serviceRequests.id, targetReq.id))
-        .returning();
-      await tx.insert(notifications).values({
-        id: "notif-" + randId(8),
-        userId: targetReq.customerId,
-        title: "تایید پرداخت درگاه زرین‌پال",
-        description: `هزینه پرونده «${targetReq.trackingCode}» با شماره تراکنش ${refId} تایید و پرونده در نوبت بررسی قرار گرفت.`,
-        timestamp,
-        read: false,
-      });
-      return { status: 200, body: { success: true, code: 100, refId, cardPan, request: updated, message: "پرداخت پرونده با موفقیت در زرین‌پال تایید شد." } };
-    });
-    return res.status(outcome.status).json(outcome.body);
-  } catch (err) {
-    // The gateway took the money but we could not settle: the session stays
-    // pending, so retrying verify will settle it (ZarinPal then answers 101).
-    console.error("Payment settle error:", err);
-    return res.status(500).json({ success: false, error: "پرداخت تایید شد اما ثبت آن با خطا روبه‌رو شد. چند لحظه دیگر دوباره تلاش کنید؛ مبلغ از بین نمی‌رود." });
-  }
-});
-
-// 4. Callback endpoint for ZarinPal redirect
-app.get("/api/v1/payment/zarinpal/callback", (req, res) => {
-  const q = req.query as Record<string, string>;
-  // Everything reflected into the redirect is encoded; nothing here is trusted
-  // (the verify endpoint settles strictly from the stored session).
-  const enc = (v: unknown) => encodeURIComponent(String(v || "").slice(0, 80));
-  if (q.Status !== "OK") {
-    return res.redirect(`/?payment_result=failed&authority=${enc(q.Authority)}&status=${enc(q.Status || "NOK")}`);
-  }
-  res.redirect(`/?payment_result=success&authority=${enc(q.Authority)}&type=${q.type === "wallet" ? "wallet" : "request"}&targetId=${enc(q.targetId)}`);
-});
-
-// Submit Payment (Supports Gateway & Wallet deduction)
+// Online payments are settled by the PayPing return and verification flow.
 app.post("/api/v1/requests/:id/pay", authenticate, async (req, res) => {
-  const { id } = req.params;
-  const { paymentMethod, gatewayAuthority } = req.body || {};
-
-  if (paymentMethod === 'wallet') {
-    try {
-      const result = await settleWalletRequest(id, (req as any).authUser);
-      return res.status(result.status).json(result.body);
-    } catch (error) {
-      console.error('Wallet payment error:', error);
-      return res.status(500).json({ error: 'خطا در پرداخت از کیف پول؛ دوباره تلاش کنید.' });
-    }
+  if (req.body?.paymentMethod !== 'wallet') {
+    return res.status(400).json({ error: 'برای پرداخت آنلاین از درگاه پی‌پینگ استفاده کنید.' });
   }
 
   try {
-    const reqList = await db.select().from(serviceRequests).where(eq(serviceRequests.id, id));
-    const targetReq = reqList[0];
-    if (!targetReq) {
-      return res.status(404).json({ error: "درخواست یافت نشد" });
-    }
-
-    if (!canAccessRequest((req as any).authUser, targetReq)) {
-      return res.status(403).json({ error: "شما به این پرونده دسترسی ندارید." });
-    }
-
-    const invoice = targetReq.invoice as any;
-    // Already settled (the verify endpoint marks gateway payments paid): no-op.
-    // Re-applying an old authority must never reopen a cancelled/refunded case.
-    if (invoice?.status === "paid") {
-      return res.json({ message: "پرداخت قبلاً ثبت شده است.", request: targetReq });
-    }
-    if (["cancelled", "rejected", "completed"].includes(targetReq.status)) {
-      return res.status(400).json({ error: "این پرونده قابل پرداخت نیست." });
-    }
-    const invoiceAmount = Number(invoice?.amount || 0);
-    const timestamp = new Date().toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }) + " " + new Date().toLocaleDateString("fa-IR");
-
-    let payTracking = "";
-    let timelineTitle = "";
-    let timelineDesc = "";
-
-    if (paymentMethod === "gateway") {
-      // SECURITY: a gateway payment must be backed by a verified ZarinPal
-      // session for THIS case, settled by this user. No proof → no invoice.
-      if (!gatewayAuthority) {
-        return res.status(400).json({ error: "شناسه تراکنش درگاه برای تایید پرداخت الزامی است." });
-      }
-      const gatewaySession = await getPaymentSession(String(gatewayAuthority));
-      const isSimulatedDevPayment = String(gatewayAuthority).startsWith("A000") && !PAYMENTS_CONFIGURED;
-      if (!isSimulatedDevPayment) {
-        if (!gatewaySession || gatewaySession.status !== "verified" || gatewaySession.type !== "request") {
-          return res.status(402).json({ error: "پرداخت تاییدشده‌ای در درگاه برای این پرونده یافت نشد. لطفاً ابتدا پرداخت را کامل کنید." });
-        }
-        if (gatewaySession.targetId !== id || gatewaySession.userId !== (req as any).authUser.uid) {
-          return res.status(403).json({ error: "این تراکنش متعلق به این پرونده یا حساب کاربری شما نیست." });
-        }
-        if (Number(gatewaySession.amount) !== invoiceAmount) {
-          return res.status(400).json({ error: "مبلغ تراکنش درگاه با فاکتور پرونده مطابقت ندارد." });
-        }
-      }
-
-      payTracking = gatewaySession?.refId || ("PE-" + crypto.randomInt(10000000, 99999999));
-      timelineTitle = "پرداخت آنلاین موفق و ارجاع به اپراتور";
-      timelineDesc = `پرداخت هزینه خدمت با شماره تراکنش شاپرک ${payTracking} تایید شد و درخواست جهت بررسی مدارک به کارتابل اپراتور ارجاع گردید.`;
-      if (invoice) {
-        invoice.paymentMethod = "gateway";
-      }
-    } else {
-      return res.status(400).json({ error: "روش پرداخت نامعتبر است." });
-    }
-
-    if (invoice) {
-      invoice.status = "paid";
-      invoice.paid_at = timestamp;
-    }
-
-    const updatedTimeline = [
-      ...(targetReq.timeline as any[]),
-      {
-        id: "t-" + randId(7 - 2),
-        status: "under_review",
-        title: timelineTitle,
-        description: timelineDesc,
-        timestamp,
-      },
-    ];
-
-    await db
-      .update(serviceRequests)
-      .set({
-        invoice,
-        paymentTrackingCode: payTracking,
-        currentStep: 5,
-        status: "under_review",
-        operatorId: "user-op",
-        timeline: updatedTimeline,
-        updatedAt: timestamp,
-      })
-      .where(eq(serviceRequests.id, id));
-
-    const updatedReq = {
-      ...targetReq,
-      invoice,
-      paymentTrackingCode: payTracking,
-      currentStep: 5,
-      status: "under_review",
-      operatorId: "user-op",
-      timeline: updatedTimeline,
-      updatedAt: timestamp,
-    };
-
-    res.json({ message: "پرداخت با موفقیت انجام شد", request: updatedReq });
-  } catch (err) {
-    console.error("Payment API Error:", err);
-    res.status(500).json({ error: "خطا در پردازش پرداخت" });
+    const result = await settleWalletRequest(req.params.id, (req as any).authUser);
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    console.error('Wallet payment error:', error);
+    return res.status(500).json({ error: 'خطا در پرداخت از کیف پول؛ دوباره تلاش کنید.' });
   }
 });
 
@@ -2527,7 +2000,8 @@ app.get("/api/v1/users/:uid/wallet", authenticate, async (req, res) => {
       return res.json({ walletBalance: 0 });
     }
     const user = userList[0];
-    res.json({ walletBalance: user.walletBalance || 0 });
+    const gatewayCredits = (await walletGatewayCredits(uid)).map(({ id, title, amount, refId, date }) => ({ id, title, amount, refId, date }));
+    res.set('Cache-Control', 'no-store').json({ walletBalance: user.walletBalance || 0, gatewayCredits });
   } catch (err) {
     console.error("Get Wallet Error:", err);
     res.status(500).json({ error: "خطا در دریافت موجودی کیف پول" });
@@ -2536,7 +2010,7 @@ app.get("/api/v1/users/:uid/wallet", authenticate, async (req, res) => {
 
 // Manual wallet top-up: credits balance with NO gateway payment. Existence is
 // a money-printing hole in production; dev/testing convenience only.
-const ALLOW_FREE_WALLET_TOPUP = process.env.ALLOW_FREE_WALLET_TOPUP === "true" && !IS_PRODUCTION;
+const ALLOW_FREE_WALLET_TOPUP = process.env.ALLOW_FREE_WALLET_TOPUP === "true" && process.env.NODE_ENV !== "production";
 
 app.post("/api/v1/users/:uid/wallet/topup", authenticate, async (req, res) => {
   if (!ALLOW_FREE_WALLET_TOPUP) {

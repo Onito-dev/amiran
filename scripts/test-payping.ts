@@ -61,6 +61,7 @@ try {
   const prefix = '/api/v1/payment/payping';
   const refId = '9223372036854775806';
   const walletRefId = '9223372036854775805';
+  const cancelledCaseRefId = '9223372036854775804';
   const checkouts = new Map<string, { amount: number; returnUrl: string; clientRefId: string }>();
   let verifies = 0;
 
@@ -72,6 +73,8 @@ try {
     const raw = String(init?.body);
     const body = JSON.parse(raw);
     if (url === 'https://api.payping.ir/v3/pay') {
+      assert.equal(body.payerName, 'Test Owner');
+      assert.equal(body.payerIdentity, '09121112233');
       const paymentCode = 'code-' + (checkouts.size + 1);
       checkouts.set(paymentCode, body);
       return Response.json({ paymentCode, amount: body.amount, url: 'https://api.payping.ir/v3/pay/start/' + paymentCode });
@@ -79,7 +82,8 @@ try {
     assert.equal(url, 'https://api.payping.ir/v3/pay/verify');
     const checkout = checkouts.get(body.paymentCode)!;
     assert.equal(body.amount, checkout.amount);
-    const expectedRefId = body.paymentCode === 'code-1' ? refId : walletRefId;
+    const expectedRefId = body.paymentCode === 'code-1' ? refId
+      : body.paymentCode === 'code-5' ? cancelledCaseRefId : walletRefId;
     assert.match(raw, new RegExp('"paymentRefId":' + expectedRefId + ','));
     verifies++;
     if (verifies === 1) return new Response(null, { status: 202 });
@@ -97,7 +101,8 @@ try {
   const status = (code: string, token = uid) => api(prefix + '/result', { paymentCode: code }, token);
   const callback = (code: string, paid = true, amount = checkouts.get(code)!.amount) => {
     const checkout = checkouts.get(code)!;
-    const data = `{"paymentCode":"${code}","clientRefId":"${checkout.clientRefId}","amount":${amount},"paymentRefId":${code === 'code-1' ? refId : walletRefId}}`;
+    const reference = code === 'code-1' ? refId : code === 'code-5' ? cancelledCaseRefId : walletRefId;
+    const data = `{"paymentCode":"${code}","clientRefId":"${checkout.clientRefId}","amount":${amount},"paymentRefId":${reference}}`;
     const url = new URL(checkout.returnUrl);
     return fetch(origin + url.pathname + url.search, {
       method: 'POST', redirect: 'manual',
@@ -105,8 +110,16 @@ try {
     });
   };
 
+  process.env.PAYPING_TOKEN = '';
+  assert.equal((await api(prefix + '/request', { type: 'wallet', amount: 20000 })).status, 503);
+  process.env.PAYPING_TOKEN = 'mock-payping-token';
+  assert.equal((await api(prefix + '/request', { type: 'wallet', amount: '20000' })).status, 400);
   assert.equal((await api(prefix + '/request', { type: 'request', targetId: id, amount: 1000 }, another)).status, 404);
-  assert.equal((await api(prefix + '/request', { type: 'request', targetId: id, amount: 1000 })).status, 200);
+  const invoiceCheckout = await api(prefix + '/request', { type: 'request', targetId: id, amount: 1000 });
+  assert.equal(invoiceCheckout.status, 200);
+  assert.deepEqual(await invoiceCheckout.json(), { paymentUrl: 'https://api.payping.ir/v3/pay/start/code-1' });
+  assert.deepEqual(await (await api(prefix + '/request', { type: 'request', targetId: id })).json(),
+    { paymentUrl: 'https://api.payping.ir/v3/pay/start/code-1' });
   assert.equal(checkouts.get('code-1')!.amount, 25000);
   assert.equal((await api('/api/v1/requests/' + id + '/pay', { paymentMethod: 'wallet' })).status, 409);
   assert.equal((await callback('code-1', true, 1000)).headers.get('location'), '/dashboard?payping=failed');
@@ -137,7 +150,24 @@ try {
   assert.equal((await (await status('code-4')).json()).status, 'failed');
   const [walletAfterMismatch] = await db.select().from(users).where(eq(users.uid, uid));
   assert.equal(walletAfterMismatch.walletBalance, 70000);
-  console.log('PASS: PayPing invoice, ownership, callback, pending retry, int64 ref, cancellation and concurrent wallet credit.');
+
+  const cancelledCaseId = 'cancelled-payping-case';
+  await db.insert(serviceRequests).values({
+    ...paid, id: cancelledCaseId, trackingCode: 'PAYPING-CANCELLED', status: 'pending', currentStep: 3,
+    paymentTrackingCode: null, timeline: [], invoice: { id: 'cancelled-invoice', amount: 25000, status: 'unpaid' },
+  });
+  assert.equal((await api(prefix + '/request', { type: 'request', targetId: cancelledCaseId })).status, 200);
+  assert.equal((await api('/api/v1/requests/' + cancelledCaseId + '/cancel', {})).status, 200);
+  await callback('code-5');
+  assert.deepEqual(await (await status('code-5')).json(),
+    { status: 'verified', amount: 25000, refId: cancelledCaseRefId, creditedToWallet: true });
+  const wallet = await (await fetch(origin + '/api/v1/users/' + uid + '/wallet', {
+    headers: { Authorization: 'Bearer ' + uid },
+  })).json();
+  assert.equal(wallet.walletBalance, 95000);
+  assert.deepEqual(wallet.gatewayCredits.map((credit: { refId: string }) => credit.refId).sort(),
+    [cancelledCaseRefId, walletRefId]);
+  console.log('PASS: PayPing checkout and ownership, pending retry, int64 tracking, cancellation and concurrent wallet credit.');
 } finally {
   globalThis.fetch = nativeFetch;
   if (http) await new Promise<void>(resolve => http!.close(() => resolve()));
