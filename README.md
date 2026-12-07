@@ -77,7 +77,7 @@ node scripts/mock-otp-gateway.mjs 3900
 | `IPPANEL_API_KEY` | ⚠️ | کلید IPPanel؛ **یا** سه‌گانهٔ گیت‌وی زیر |
 | `OTP_GATEWAY_URL` + `OTP_GATEWAY_API_KEY` + `OTP_GATEWAY_API_SECRET` | ⚠️ | گیت‌وی مرکزی OTP/SMS (جایگزین IPPanel) |
 | `PAYPING_TOKEN` | ⚠️ | توکن پذیرندهٔ پی‌پینگ برای پرداخت پرونده و شارژ کیف پول |
-| `PAYPING_DOMAIN` | ➖ | دامنهٔ API پی‌پینگ. مقدار پیش‌فرض `payping.ir` است |
+| `PAYPING_DOMAIN` | ➖ | `payping.ir` برای سرور داخل ایران و `payping.io` برای سرور خارج ایران |
 | `ALLOW_DEV_OTP` | ➖ | فقط توسعه؛ در پروداکشن بی‌اثر است |
 | `DATABASE_URL_FILE` | ➖ | جایگزین `DATABASE_URL` برای Docker secrets |
 
@@ -89,6 +89,12 @@ node scripts/mock-otp-gateway.mjs 3900
 ### پرداخت پی‌پینگ
 
 توکن API پذیرنده را در `PAYPING_TOKEN` و نشانی عمومی HTTPS سایت را در `APP_URL` تنظیم کنید. پی‌پینگ پس از پرداخت با یک درخواست POST به مسیر `/api/v1/payment/payping/callback` بازمی‌گردد. مبلغ سفارش برحسب تومان از فاکتور خوانده می‌شود و شماره پیگیری بعد از تأیید سمت سرور در کارتابل نمایش داده می‌شود. بدون تنظیم درگاه، پرداخت آنلاین خطای پیکربندی برمی‌گرداند.
+
+برای استقرار فعلی مقدار `APP_URL=https://amiranet.ir` است. این مقدار باید روی سرویس برنامه تنظیم شود تا پی‌پینگ به مسیر پرداخت همان سایت بازگردد.
+
+اگر `PAYPING_DOMAIN` خالی باشد، در Vercel مقدار `payping.io` و در سایر محیط‌ها `payping.ir` استفاده می‌شود. برای میزبان خارج ایران مانند Coolify روی سرور خارجی، `PAYPING_DOMAIN=payping.io` را در تنظیمات همان سرویس قرار دهید. [اطلاعیهٔ دامنه‌های پی‌پینگ](https://www.telegram.me/s/payping?before=977)
+
+برای خطای ساخت پرداخت، پاسخ JSON شامل `code`، در صورت ارائه از سمت پی‌پینگ `traceId` و در صورت تشخیص خطای اعتبارسنجی `fields` است. در لاگ `PayPing checkout rejected`، وضعیت HTTP درگاه، `providerCode` و دامنهٔ بازگشت ثبت می‌شود. کلید API و مقادیر فیلدهای پرداخت در این لاگ ثبت نمی‌شوند.
 
 برای آزمون محلی با پاسخ‌های شبیه‌سازی‌شدهٔ پی‌پینگ و پایگاه دادهٔ موقت، `npm run test:payping` را اجرا کنید. [مستندات پی‌پینگ](https://docs.payping.ir/#tag/Payment)
 

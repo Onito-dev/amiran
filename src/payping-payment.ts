@@ -26,19 +26,24 @@ type PaymentDetails = {
 type PaypingData = PaymentDetails & {
   paymentCode?: string;
   url?: string;
-  metaData?: { code?: number; message?: PaymentDetails & {
+  paypingTraceId?: string;
+  metaData?: { code?: number; errors?: { message?: string }[]; message?: PaymentDetails & {
     Amount?: number;
     ClientRefId?: string;
     PaymentRefId?: string | number;
     Code?: string;
   } };
 };
+type CheckoutResult =
+  | { paymentCode: string; paymentUrl: string }
+  | { status: number; body: { code: string; error: string; traceId?: string; fields?: string[] } };
 
 function gatewayConfig() {
-  const token = process.env.PAYPING_TOKEN?.trim();
-  const domain = process.env.PAYPING_DOMAIN?.trim() || 'payping.ir';
-  if (!token || !['payping.ir', 'payping.io'].includes(domain)) return null;
-  return { token, api: 'https://api.' + domain + '/v3/pay' };
+  const token = process.env.PAYPING_TOKEN?.trim().replace(/^Bearer(?:\s+|$)/i, '');
+  const defaultDomain = process.env.VERCEL === '1' ? 'payping.io' : 'payping.ir';
+  const domain = process.env.PAYPING_DOMAIN?.trim().toLowerCase() || defaultDomain;
+  if (!token || /\s/.test(token) || !['payping.ir', 'payping.io'].includes(domain)) return null;
+  return { token, domain, api: 'https://api.' + domain + '/v3/pay' };
 }
 
 function returnUrl(clientRefId: string) {
@@ -114,19 +119,94 @@ async function gatewayPost(config: NonNullable<ReturnType<typeof gatewayConfig>>
   } catch {
     // Error and pending responses can have an empty body.
   }
-  return { status: response.status, data };
+  const traceId = data?.paypingTraceId ?? response.headers.get('x-paypingrequest-id');
+  return {
+    status: response.status,
+    data,
+    traceId: typeof traceId === 'string' && /^[a-zA-Z0-9:-]{1,100}$/.test(traceId) ? traceId : undefined,
+  };
 }
 
-function checkoutUrl(value: unknown) {
+function checkoutUrl(value: unknown, domain: string) {
   if (typeof value !== 'string') return null;
   try {
     const url = new URL(value);
-    const trustedHost = ['payping.ir', 'payping.io'].some(domain =>
-      url.hostname === domain || url.hostname.endsWith('.' + domain));
+    const trustedHost = url.hostname === domain || url.hostname.endsWith('.' + domain);
     return url.protocol === 'https:' && !url.port && !url.username && !url.password && trustedHost ? url.href : null;
   } catch {
     return null;
   }
+}
+
+function failureCode(error: unknown) {
+  const failure = error as { cause?: { code?: unknown }; code?: unknown } | null;
+  const code = failure?.cause?.code ?? failure?.code;
+  return typeof code === 'string' && /^[A-Z0-9_]{1,50}$/.test(code) ? code : undefined;
+}
+
+// The provider documents validation details as free-text messages. Extract
+// field names without logging or returning any values echoed by the provider.
+function invalidPaymentFields(data: PaypingData | null) {
+  const errors = data?.metaData?.errors;
+  if (!Array.isArray(errors)) return [];
+  const text = errors.map(item => typeof item?.message === 'string' ? item.message : '')
+    .map(message => message.normalize('NFKC').toLowerCase()
+      .replace(/ي|ى/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c_-]+/g, ''));
+  const fields = [
+    ['returnUrl', /returnurl|callbackurl|آدرسبازگشت|آدرسبرگشت|دامنه/],
+    ['clientRefId', /clientrefid|شناسهارجاعپذیرنده/],
+    ['payerIdentity', /payeridentity|شناسهپرداختکننده|شمارههمراه|شمارهتلفن|شماره(?:ی)?موبایل|ایمیل/],
+    ['payerName', /payername|نامپرداختکننده/],
+    ['amount', /amount|مبلغ/],
+    ['description', /description|توضیحات/],
+  ] as const;
+  return fields.filter(([, pattern]) => text.some(message => pattern.test(message))).map(([field]) => field);
+}
+
+async function createCheckout(config: NonNullable<ReturnType<typeof gatewayConfig>>, payment: {
+  amount: number; returnUrl: string; clientRefId: string; description: string; payerIdentity: string; payerName: string;
+}): Promise<CheckoutResult> {
+  let response: Awaited<ReturnType<typeof gatewayPost>>;
+  try {
+    response = await gatewayPost(config, '', JSON.stringify(payment));
+  } catch (error) {
+    const code = failureCode(error);
+    const timeout = (error instanceof Error && error.name === 'TimeoutError')
+      || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT';
+    console.warn('PayPing checkout connection failed', { domain: config.domain, code, timeout });
+    return timeout
+      ? { status: 504, body: { code: 'PAYPING_TIMEOUT', error: 'پی‌پینگ در زمان مقرر پاسخ نداد. دوباره تلاش کنید.' } }
+      : { status: 502, body: { code: 'PAYPING_CONNECTION_FAILED', error: checkoutError } };
+  }
+
+  const { status, data, traceId } = response;
+  const code = paymentCode(data?.paymentCode);
+  if (status === 200 && code && data?.amount === payment.amount) {
+    // The documented StartPay endpoint also works when the response URL is missing
+    // or belongs to the provider's domain for a different hosting region.
+    return { paymentCode: code, paymentUrl: checkoutUrl(data.url, config.domain) ?? config.api + '/start/' + code };
+  }
+
+  const fields = status === 400 || status === 422 ? invalidPaymentFields(data) : [];
+  console.warn('PayPing checkout rejected', {
+    domain: config.domain, status, traceId,
+    providerCode: Number.isInteger(data?.metaData?.code) ? data?.metaData?.code : undefined,
+    callbackOrigin: new URL(payment.returnUrl).origin,
+    fields,
+  });
+  if (status === 401 || status === 403) {
+    return { status: 503, body: { code: 'PAYPING_ACCESS_DENIED', traceId, error: 'پی‌پینگ دسترسی این پذیرنده را تأیید نکرد. با پشتیبانی سایت تماس بگیرید.' } };
+  }
+  if (status === 429 || status >= 500) {
+    return { status: 503, body: { code: 'PAYPING_UNAVAILABLE', traceId, error: 'درگاه پی‌پینگ موقتاً در دسترس نیست. کمی بعد دوباره تلاش کنید.' } };
+  }
+  if (status >= 400) {
+    const error = fields.includes('returnUrl')
+      ? 'پی‌پینگ آدرس بازگشت پرداخت را نپذیرفت. با پشتیبانی سایت تماس بگیرید.'
+      : 'پی‌پینگ درخواست ساخت پرداخت را نپذیرفت. با پشتیبانی سایت تماس بگیرید.';
+    return { status: 502, body: { code: 'PAYPING_REQUEST_REJECTED', traceId, fields: fields.length ? fields : undefined, error } };
+  }
+  return { status: 502, body: { code: 'PAYPING_INVALID_RESPONSE', traceId, error: 'پاسخ ساخت پرداخت از پی‌پینگ معتبر نبود. با پشتیبانی سایت تماس بگیرید.' } };
 }
 
 async function settle(authority: string, callbackRefId?: string): Promise<Result> {
@@ -221,11 +301,12 @@ function dashboard(paymentCode: string, type?: string) {
 
 export function registerPaypingRoutes(app: express.Express, authenticate: RequestHandler, limit: RequestHandler) {
   app.post(route + '/request', authenticate, limit, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     const config = gatewayConfig();
     const clientRefId = randomUUID();
     const callbackUrl = returnUrl(clientRefId);
     if (!config || !callbackUrl) {
-      return res.status(503).json({ error: 'درگاه پی‌پینگ هنوز پیکربندی نشده است.' });
+      return res.status(503).json({ code: 'PAYPING_NOT_CONFIGURED', error: 'تنظیمات درگاه پی‌پینگ کامل نیست. با پشتیبانی سایت تماس بگیرید.' });
     }
 
     const me = account(req);
@@ -269,35 +350,33 @@ export function registerPaypingRoutes(app: express.Express, authenticate: Reques
             return { status: 200, body: { paymentUrl: dashboard(existing.authority.slice(prefix.length), type) } };
           }
           if (existing.amount === amount && !existing.refId && existing.paymentUrl) {
-            return { status: 200, body: { paymentUrl: existing.paymentUrl } };
+            const paymentUrl = checkoutUrl(existing.paymentUrl, config.domain)
+              ?? config.api + '/start/' + encodeURIComponent(existing.authority.slice(prefix.length));
+            return { status: 200, body: { paymentUrl } };
           }
           return { status: 409, body: { error: 'یک پرداخت برای این مبلغ در حال بررسی است. وضعیت آن را در کارتابل ببینید.' } };
         }
 
-        const { status, data } = await gatewayPost(config, '', JSON.stringify({
+        const checkout = await createCheckout(config, {
           amount,
           returnUrl: callbackUrl,
           clientRefId,
           description,
           payerIdentity: me.phoneNumber,
           payerName: [me.firstName, me.lastName].filter(Boolean).join(' ').trim() || 'کاربر امیرانت',
-        }));
-        const code = paymentCode(data?.paymentCode);
-        const paymentUrl = checkoutUrl(data?.url);
-        if (status !== 200 || !code || !paymentUrl || data?.amount !== amount) {
-          console.warn('PayPing create payment failed', { status });
-          return { status: 502, body: { error: checkoutError } };
-        }
+        });
+        if ('body' in checkout) return { status: checkout.status, body: checkout.body };
+        const { paymentCode, paymentUrl } = checkout;
         await tx.insert(paymentSessions).values({
-          authority: prefix + code, amount, description, type, targetId: paymentTarget,
+          authority: prefix + paymentCode, amount, description, type, targetId: paymentTarget,
           userId: me.uid, callbackUrl, paymentUrl, expiresAt: new Date(Date.now() + attemptLifetime),
         });
         return { status: 200, body: { paymentUrl } };
       });
-      return res.set('Cache-Control', 'no-store').status(result.status).json(result.body);
+      return res.status(result.status).json(result.body);
     } catch (error) {
-      console.error('PayPing checkout error', error);
-      return res.status(502).json({ error: checkoutError });
+      console.error('PayPing checkout database error', { code: failureCode(error) });
+      return res.status(500).json({ code: 'PAYPING_CHECKOUT_STORAGE_FAILED', error: 'ثبت درخواست پرداخت در سایت انجام نشد. دوباره تلاش کنید.' });
     }
   });
 

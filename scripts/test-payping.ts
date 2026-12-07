@@ -64,6 +64,7 @@ try {
   const cancelledCaseRefId = '9223372036854775804';
   const checkouts = new Map<string, { amount: number; returnUrl: string; clientRefId: string }>();
   let verifies = 0;
+  let upstreamCheckout: ((url: string, amount: number) => Response) | undefined;
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
@@ -72,6 +73,7 @@ try {
     assert.equal(init?.method, 'POST');
     const raw = String(init?.body);
     const body = JSON.parse(raw);
+    if (url.endsWith('/v3/pay') && upstreamCheckout) return upstreamCheckout(url, body.amount);
     if (url === 'https://api.payping.ir/v3/pay') {
       assert.equal(body.payerName, 'Test Owner');
       assert.equal(body.payerIdentity, '09121112233');
@@ -167,7 +169,56 @@ try {
   assert.equal(wallet.walletBalance, 95000);
   assert.deepEqual(wallet.gatewayCredits.map((credit: { refId: string }) => credit.refId).sort(),
     [cancelledCaseRefId, walletRefId]);
-  console.log('PASS: PayPing checkout and ownership, pending retry, int64 tracking, cancellation and concurrent wallet credit.');
+
+  const topupRequest = (amount: number) => api(prefix + '/request', { type: 'wallet', amount });
+  upstreamCheckout = () => Response.json({ detail: 'private upstream detail', paypingTraceId: 'TRACE:123' }, { status: 401 });
+  const denied = await topupRequest(21000);
+  assert.equal(denied.status, 503);
+  const denial = await denied.json();
+  assert.equal(denial.code, 'PAYPING_ACCESS_DENIED');
+  assert.equal(denial.traceId, 'TRACE:123');
+  assert.doesNotMatch(JSON.stringify(denial), /private upstream detail/);
+
+  upstreamCheckout = () => Response.json({
+    metaData: { code: 101, errors: [
+      { message: "ﻣﻘﺪارﻓﯿﻠﺪ'آدرسﺑﺎزگﺸﺖپﺬﯾﺮﻧﺪه'اﺟﺒﺎریاﺳﺖ" },
+      { message: 'payerIdentity is invalid: private-customer-value' },
+    ] },
+  }, { status: 400 });
+  const rejected = await (await topupRequest(21000)).json();
+  assert.equal(rejected.code, 'PAYPING_REQUEST_REJECTED');
+  assert.deepEqual(rejected.fields, ['returnUrl', 'payerIdentity']);
+  assert.match(rejected.error, /آدرس بازگشت/);
+  assert.doesNotMatch(JSON.stringify(rejected), /private-customer-value/);
+  upstreamCheckout = () => Response.json({ paymentCode: 'wrong-amount', amount: 1 });
+  assert.equal((await (await topupRequest(21000)).json()).code, 'PAYPING_INVALID_RESPONSE');
+
+  let connectionAttempts = 0;
+  upstreamCheckout = () => {
+    connectionAttempts++;
+    throw new DOMException('Provider timed out', 'TimeoutError');
+  };
+  const timeout = await topupRequest(21000);
+  assert.equal(timeout.status, 504);
+  assert.equal((await timeout.json()).code, 'PAYPING_TIMEOUT');
+  assert.equal(connectionAttempts, 1);
+
+  process.env.VERCEL = '1';
+  process.env.PAYPING_DOMAIN = '';
+  process.env.PAYPING_TOKEN = 'Bearer mock-payping-token';
+  upstreamCheckout = (url, amount) => {
+    assert.equal(url, 'https://api.payping.io/v3/pay');
+    return Response.json({ paymentCode: 'regional-checkout', amount, url: 'https://api.payping.ir/v3/pay/start/regional-checkout' });
+  };
+  assert.deepEqual(await (await topupRequest(21000)).json(), { paymentUrl: 'https://api.payping.io/v3/pay/start/regional-checkout' });
+
+  process.env.PAYPING_DOMAIN = 'payping.ir';
+  upstreamCheckout = (url, amount) => {
+    assert.equal(url, 'https://api.payping.ir/v3/pay');
+    return Response.json({ paymentCode: 'explicit-domain', amount });
+  };
+  assert.deepEqual(await (await topupRequest(22000)).json(), { paymentUrl: 'https://api.payping.ir/v3/pay/start/explicit-domain' });
+  console.log('PASS: PayPing regional checkout, diagnostics, ownership, pending retry, int64 tracking, cancellation and concurrent wallet credit.');
 } finally {
   globalThis.fetch = nativeFetch;
   if (http) await new Promise<void>(resolve => http!.close(() => resolve()));
